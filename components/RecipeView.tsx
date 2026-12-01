@@ -52,7 +52,7 @@ const energyFor = (ing: RecipeContent['ingredients'][number]): number | null => 
  return factor===undefined ? null : ing.amount*factor*kcal/100;
 };
 const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:number;canEdit:boolean;recipe:Recipe}> = ({ingredients,scale,canEdit,recipe}) => {
- const [servings,setServings] = useState('');
+ const [servings,setServings] = useState('1');
  const signature=JSON.stringify(ingredients.map(({name,amount,unit})=>({name,amount,unit})));
  const cacheKey='sabor-nutrition-v3:'+signature;
  const saved=(recipe as Recipe & {nutrition?:{signature:string;values:Record<number,number>}}).nutrition;
