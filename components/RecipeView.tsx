@@ -6,6 +6,72 @@ import { ingredientGroups, preparationGroups } from '../services/ingredientGroup
 import { generateRecipeImage } from '../services/geminiService';
 import { printCookbook } from '../services/printCookbook';
 
+
+/* Approximate generic food energy (kcal/100g); household weights are estimates.
+   Exact-name matching deliberately leaves ambiguous ingredients unresolved. */
+const energyFoods: Array<[string, number, number?, number?]> = [
+ ['שמן זית|שמן קנולה|שמן חמניות|שמן צמחי|שמן',884,216],
+ ['חמאה',717,227],['קמח|קמח לבן|קמח חיטה',364,125],['קמח מלא',340,120],
+ ['סוכר|סוכר לבן',387,200],['סוכר חום',380,200],['אבקת סוכר',389,120],
+ ['ביצה|ביצים',143,243,50],['חלב|חלב 3%|חלב 3 אחוז',61,245],
+ ['מים',0,240],['מלח|מלח דק',0,288],['פלפל שחור',251,110],
+ ['אורז|אורז לבן|אורז יבש',365,185],['אורז מבושל|אורז לבן מבושל',130,158],
+ ['פסטה יבשה|ספגטי יבש',371,100],['פסטה מבושלת',158,140],
+ ['עדשים יבשות|עדשים אדומות יבשות',352,192],['עדשים מבושלות',116,198],
+ ['חומוס מבושל|גרגירי חומוס מבושלים',164,164],['גרגירי חומוס יבשים',378,200],
+ ['עגבניה|עגבנייה|עגבניות',18,180,123],['מלפפון|מלפפונים',15,104,150],
+ ['בצל|בצל לבן|בצלים',40,160,110],['שום|שיני שום|שן שום',149,136,3],
+ ['גזר|גזרים',41,128,61],['תפוח אדמה|תפוחי אדמה',77,150,173],
+ ['בטטה|בטטות',86,133,130],['קישוא|קישואים',17,124,196],
+ ['חציל|חצילים',25,82,300],['פלפל אדום|גמבה',31,149,119],
+ ['אבוקדו',160,150,150],['לימון|לימונים',29,150,58],['מיץ לימון',22,244],
+ ['פטרוזיליה',36,60],['כוסברה',23,16],['תרד',23,30],
+ ['טחינה גולמית',595,240],['דבש',304,339],['סילאן',310,320],
+ ['שיבולת שועל|קוואקר',379,81],['קקאו|אבקת קקאו',228,86],
+ ['שוקולד מריר',598],['אגוזי מלך',654,117],['שקדים',579,143],
+ ['שומשום',573,144],['קינואה יבשה',368,170],['קינואה מבושלת',120,185],
+ ['טופו|טופו קשה',144,248],['גבינת פרמזן|פרמזן',431,100],
+ ['גבינה בולגרית|פטה',265,150],['גבינת מוצרלה|מוצרלה',280,112],
+ ['יוגורט טבעי',61,245],['שמנת מתוקה 38%',360,238],
+ ['אבקת אפייה',53,192],['סודה לשתייה',0,220],['שמרים יבשים',325,144],
+ ['תפוח|תפוחים',52,125,182],['בננה|בננות',89,150,118],
+ ['תותים',32,152],['אוכמניות',57,148],['צימוקים',299,145],
+ ['פירורי לחם',395,108],['קורנפלור',381,128]
+];
+const energyFor = (ing: RecipeContent['ingredients'][number]): number | null => {
+ const name = ing.name.trim().replace(/[״"]/g,'').replace(/\s+/g,' ');
+ const food = energyFoods.find(f => f[0].split('|').includes(name));
+ if (!food || !Number.isFinite(ing.amount) || ing.amount <= 0) return null;
+ const [, kcal, cup, piece] = food;
+ if (kcal === 0) return 0;
+ const factors: Record<string,number | undefined> = {gram:1,kg:1000,cup, tbsp:cup===undefined?undefined:cup/16,tsp:cup===undefined?undefined:cup/48,ml:cup===undefined?undefined:cup/240,liters:cup===undefined?undefined:cup*1000/240,units:piece};
+ const factor = factors[ing.unit];
+ return factor===undefined ? null : ing.amount*factor*kcal/100;
+};
+const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:number}> = ({ingredients,scale}) => {
+ const [servings,setServings] = useState('');
+ const rows = ingredients.map(ing=>({ing,energy:energyFor(ing)}));
+ const known = rows.filter(r=>r.energy!==null);
+ const unknown = rows.length-known.length;
+ const total = known.reduce((s,r)=>s+(r.energy??0),0)*scale;
+ const n = Number(servings);
+ const valid = Number.isFinite(n)&&n>0;
+ const fmt = (v:number)=>Math.round(v).toLocaleString('he-IL');
+ return <section dir="rtl" aria-label="הערכת קלוריות" className="mb-10 border border-[#D7C8A9] bg-[#FAF9F6] p-5 md:p-8">
+   <div className="text-center mb-5"><span className="text-[10px] tracking-[0.25em] text-[#806A47] uppercase">SABOR &amp; MASORET · NUTRITION</span><h2 className="serif text-2xl text-[#333A31] mt-2">קלוריות במתכון</h2></div>
+   <div className="grid grid-cols-2 divide-x divide-x-reverse divide-[#D7C8A9] text-center py-4 bg-white border border-[#D7C8A9]/50">
+     <div className="px-2"><div className="text-xs text-[#806A47]">{unknown?'סכום רכיבים מזוהים':'כל הכמות הנבחרת'}</div><div className="serif text-3xl md:text-4xl text-[#333A31] my-2">{known.length?'≈ '+fmt(total):'—'}</div><div className="text-xs">קק״ל</div></div>
+     <div className="px-2"><div className="text-xs text-[#806A47]">למנה</div><div className="serif text-3xl md:text-4xl text-[#333A31] my-2">{valid&&known.length&&!unknown?'≈ '+fmt(total/n):'—'}</div><div className="text-xs">קק״ל</div></div>
+   </div>
+   <label className="flex flex-wrap items-center justify-center gap-2 text-sm mt-4">מספר מנות בכמות הנבחרת <input type="number" min="1" step="1" value={servings} onChange={e=>setServings(e.target.value)} placeholder="למשל 4" className="w-24 bg-white border border-[#D7C8A9] p-2 text-center" /></label>
+   {unknown>0&&<p className="text-sm text-[#806A47] mt-4 text-center" role="status">חישוב חלקי: {unknown} רכיבים ללא אומדן. הסכום אינו סך הקלוריות במתכון.</p>}
+   <details className="mt-5 border-t border-[#D7C8A9] pt-4"><summary className="cursor-pointer font-medium text-[#333A31]">פירוט לפי רכיבים ({rows.length})</summary>
+    <div className="mt-3 space-y-3">{rows.map(({ing,energy},idx)=><div key={idx} className="text-sm"><div className="flex justify-between gap-3"><span>{ing.name} · {Math.round(ing.amount*scale*100)/100} {UNITS[ing.unit]?.[Language.HE]||ing.unit}</span><span className="shrink-0 text-[#806A47]">{energy===null?'לא חושב':'≈ '+fmt(energy*scale)+' קק״ל'}</span></div>{energy!==null&&total>0&&<div className="h-1 bg-[#EAE5DA] mt-2"><div className="h-full bg-[#8B967F]" style={{width:Math.min(100,energy*scale/total*100)+'%'}}/></div>}</div>)}</div>
+   </details>
+   <p className="text-xs text-[#806A47] leading-relaxed mt-5">אומדן לפי ערכים כלליים ומשקלי מידה מקובלים, לא לפי תווית המוצר. גודל רכיבים, מותגים ושיטת הכנה עשויים לשנות את התוצאה. החישוב מתעדכן עם שינוי הכמות.</p>
+ </section>;
+};
+
 interface Props {
   recipe: Recipe;
   canEdit: boolean;
@@ -185,6 +251,8 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
             </div>
           </div>
         </div>
+
+        <NutritionPanel key={recipe.id} ingredients={content.ingredients || []} scale={scale} />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           
