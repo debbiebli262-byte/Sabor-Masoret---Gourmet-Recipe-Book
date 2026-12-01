@@ -83,8 +83,15 @@ const App: React.FC = () => {
   useEffect(()=>{document.documentElement.lang='he';document.documentElement.dir='rtl';try{localStorage.removeItem('sabor-language')}catch{}},[]);
   const printEdition=(items:Recipe[],book=true)=>printCookbook(items.filter(r=>!r.deletedAt),categories,book);
   const [showForm, setShowForm] = useState(false);
-  const [selectedRecipeState, setSelectedRecipe] = useState<Recipe | null>(null);
-  const selectedRecipe=selectedRecipeState ? (recipes.find(r=>r.id===selectedRecipeState.id)||selectedRecipeState):null;
+  const readRecipeId = () => { const hash=window.location.hash; if(!hash.startsWith('#recipe/'))return null; try{return decodeURIComponent(hash.slice(8))||null}catch{return null} };
+  const [selectedRecipeId,setSelectedRecipeId]=useState<string|null>(readRecipeId);
+  const [recipesLoaded,setRecipesLoaded]=useState(false);
+  const selectedRecipe=recipes.find(r=>r.id===selectedRecipeId&&!r.deletedAt)||null;
+  const setSelectedRecipe=(recipe:Recipe|null)=>{
+    setSelectedRecipeId(recipe?.id||null);
+    const next=recipe?'#recipe/'+encodeURIComponent(recipe.id):'#book';
+    if(window.location.hash!==next)window.location.hash=next;
+  };
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | 'all'>('all');
@@ -95,9 +102,9 @@ const App: React.FC = () => {
   useEffect(()=>{const onPrompt=(e:Event)=>{e.preventDefault();setInstallEvent(e)};const installed=()=>setInstallEvent(null);window.addEventListener('beforeinstallprompt',onPrompt);window.addEventListener('appinstalled',installed);return()=>{window.removeEventListener('beforeinstallprompt',onPrompt);window.removeEventListener('appinstalled',installed)}},[]);
   const installApp=async()=>{if(installEvent){await installEvent.prompt();setInstallEvent(null)}else alert('ב-Chrome באנדרואיד: לחצי על ⋮ ובחרי הוספה למסך הבית או התקנת אפליקציה. אם האפשרות אינה מופיעה, פתחי את האתר בדפדפן Chrome.')};
   const [showPlanner,setShowPlanner]=useState(()=>window.location.hash==='#weekly-menu');
-  useEffect(()=>{const change=()=>{setShowPlanner(window.location.hash==='#weekly-menu');setShowFilters(false);setMobileMenu(false);window.scrollTo(0,0)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
+  useEffect(()=>{const change=()=>{setShowPlanner(window.location.hash==='#weekly-menu');setSelectedRecipeId(readRecipeId());setShowFilters(false);setMobileMenu(false);window.scrollTo(0,0)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
   const goPlanner=()=>{setShowPlanner(true);setShowFilters(false);setMobileMenu(false);window.location.hash='weekly-menu';window.scrollTo(0,0)};
-  const goBook=()=>{setShowPlanner(false);setMobileMenu(false);if(window.location.hash==='#weekly-menu')window.location.hash='book';window.scrollTo(0,0)};
+  const goBook=()=>{setShowPlanner(false);setMobileMenu(false);setSelectedRecipe(null);window.scrollTo(0,0)};
   const [importFile,setImportFile]=useState<{mimeType:string;data:string}|null>(null);
   const [fileName,setFileName]=useState('');
   const [showTrash,setShowTrash]=useState(false);
@@ -138,6 +145,7 @@ const App: React.FC = () => {
       } else {
         const docs = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Recipe));
         setRecipes(docs);
+        setRecipesLoaded(true);
       }
     });
 
@@ -405,7 +413,7 @@ const App: React.FC = () => {
       )}
 
       {/* Category Tabs */}
-      {!showForm && !editingRecipe && !selectedRecipe && (
+      {!showForm && !editingRecipe && !selectedRecipeId && (
         <div className="mobile-category-tabs max-w-7xl mx-auto mb-16 overflow-x-auto">
           <div className="flex gap-8 border-b border-[#1C1C1C]/5 pb-4 min-w-max items-center">
             <button 
@@ -456,6 +464,8 @@ const App: React.FC = () => {
             onCancel={() => { setShowForm(false); setEditingRecipe(null); setDraft(null); }} 
             onAddCategory={handleAddCategory}
           />
+        ) : selectedRecipeId && !selectedRecipe ? (
+          <div className="text-center py-24 text-[#806A47]" role="status">{recipesLoaded?'המתכון לא נמצא או הוסר.':'טוען את המתכון…'}{recipesLoaded&&<button className="block mx-auto mt-4 underline" onClick={()=>setSelectedRecipe(null)}>חזרה לספר המתכונים</button>}</div>
         ) : selectedRecipe ? (
           <div className="animate-in fade-in duration-700">
             <button onClick={() => setSelectedRecipe(null)} className="mb-12 text-[#1C1C1C]/40 hover:text-[#8B7355] text-[10px] uppercase tracking-[0.3em] font-bold flex items-center gap-4 transition-all">
@@ -466,7 +476,7 @@ const App: React.FC = () => {
               canEdit={canEdit}
               language={language} 
               onUpdate={async (updated) => { if (!canEdit) return; try { const image=await compactRecipeImage(updated.image||'');checkRecipeDocumentSize({...updated,image});await setDoc(doc(db, "recipes", updated.id), {image}, { merge: true }); setSelectedRecipe({...updated,image}); } catch { alert("שמירת התמונה נכשלה"); } }}
-              onEdit={() => { setEditingRecipe(selectedRecipe); setSelectedRecipe(null); }}
+              onEdit={() => { setEditingRecipe(selectedRecipe); }}
               onDelete={() => handleDeleteRecipe(selectedRecipe.id)}
             />
           </div>
