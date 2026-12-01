@@ -4,7 +4,8 @@ import { Recipe, Language, RecipeContent, Unit } from '../types';
 import { UI_STRINGS, UNITS } from '../constants';
 import { ingredientGroups, preparationGroups } from '../services/ingredientGroups';
 import { generateRecipeImage } from '../services/geminiService';
-import { auth } from '../firebase';
+import { auth, db } from '../firebase';
+import { doc, updateDoc } from 'firebase/firestore';
 import { printCookbook } from '../services/printCookbook';
 
 
@@ -40,8 +41,9 @@ const energyFoods: Array<[string, number, number?, number?]> = [
  ['פירורי לחם',395,108],['קורנפלור',381,128]
 ];
 const energyFor = (ing: RecipeContent['ingredients'][number]): number | null => {
- const name = ing.name.trim().replace(/[״"]/g,'').replace(/\s+/g,' ');
- const food = energyFoods.find(f => f[0].split('|').includes(name));
+ const name = String(ing.name||'').trim().replace(/[״"]/g,'').replace(/\s+/g,' ');
+ const clean=name.replace(/\s*\([^)]*\)\s*$/,'').trim();
+ const food = energyFoods.find(f => f[0].split('|').includes(clean));
  if (!food || !Number.isFinite(ing.amount) || ing.amount <= 0) return null;
  const [, kcal, cup, piece] = food;
  if (kcal === 0) return 0;
@@ -49,10 +51,12 @@ const energyFor = (ing: RecipeContent['ingredients'][number]): number | null => 
  const factor = factors[ing.unit];
  return factor===undefined ? null : ing.amount*factor*kcal/100;
 };
-const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:number;canEdit:boolean}> = ({ingredients,scale,canEdit}) => {
+const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:number;canEdit:boolean;recipe:Recipe}> = ({ingredients,scale,canEdit,recipe}) => {
  const [servings,setServings] = useState('');
  const signature=JSON.stringify(ingredients.map(({name,amount,unit})=>({name,amount,unit})));
- const cacheKey='sabor-nutrition-v2:'+signature;
+ const cacheKey='sabor-nutrition-v3:'+signature;
+ const saved=(recipe as Recipe & {nutrition?:{signature:string;values:Record<number,number>}}).nutrition;
+ const persisted=saved?.signature===signature?saved.values:undefined;
  const [extra,setExtra]=useState<Record<number,number>>({});
  const [status,setStatus]=useState('');
  const [busy,setBusy]=useState(false);
@@ -60,8 +64,12 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
  useEffect(()=>{
   let active=true;
   setExtra({});setStatus('');setBusy(false);
-  try{const cached=localStorage.getItem(cacheKey);if(cached){const parsed=JSON.parse(cached);if(parsed&&typeof parsed==='object'){setExtra(parsed);return ()=>{active=false};}}}catch{}
-  const missing=ingredients.map((ing,index)=>({ing,index})).filter(({ing})=>energyFor(ing)===null&&Number.isFinite(ing.amount)&&ing.amount>0);
+  let initial:Record<number,number>={};
+  try{const cached=localStorage.getItem(cacheKey);if(cached){const parsed=JSON.parse(cached);if(parsed&&typeof parsed==='object')initial=parsed;}}catch{}
+  initial={...initial,...persisted};
+  setExtra(initial);
+  const missing=ingredients.map((ing,index)=>({ing,index})).filter(({ing,index})=>energyFor(ing)===null&&initial[index]===undefined&&Number.isFinite(ing.amount)&&ing.amount>0);
+  if(canEdit&&Object.keys(initial).length&&!persisted)updateDoc(doc(db,'recipes',recipe.id),{nutrition:{signature,values:initial}}).catch(()=>{});
   if(!missing.length||!canEdit||!auth.currentUser)return ()=>{active=false};
   const controller=new AbortController();
   setBusy(true);
@@ -71,15 +79,15 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
     const response=await fetch('/api/recipe-ai',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'nutrition',ingredients:missing.map(({ing:{name,amount,unit}})=>({name,amount,unit}))}),signal:controller.signal});
     const data=await response.json();
     if(!response.ok||!Array.isArray(data.values)||data.values.length!==missing.length)throw new Error(data.error||'החישוב נכשל');
-    const result:Record<number,number>={};
+    const result:Record<number,number>={...initial};
     missing.forEach(({index},i)=>{const v=data.values[i];if(typeof v==='number'&&Number.isFinite(v)&&v>=0)result[index]=v;});
-    if(active){setExtra(result);if(Object.keys(result).length)try{localStorage.setItem(cacheKey,JSON.stringify(result))}catch{}}
+    if(active){setExtra(result);if(Object.keys(result).length){try{localStorage.setItem(cacheKey,JSON.stringify(result))}catch{}try{await updateDoc(doc(db,'recipes',recipe.id),{nutrition:{signature,values:result}})}catch{if(active)setStatus('החישוב התקבל אך לא נשמר בענן.')}}}
    }catch(e){if(active)setStatus(e instanceof Error?e.message:'לא ניתן להשלים את החישוב');}
    finally{if(active)setBusy(false);}
   })();
   return ()=>{active=false;controller.abort();};
- },[signature,canEdit,retry]);
- const rows = ingredients.map((ing,index)=>({ing,energy:energyFor(ing)??extra[index]??null}));
+ },[signature,canEdit,retry,recipe.id]);
+ const rows = ingredients.map((ing,index)=>({ing,energy:energyFor(ing)??persisted?.[index]??extra[index]??null}));
  const known = rows.filter(r=>r.energy!==null);
  const unknown = rows.length-known.length;
  const total = known.reduce((s,r)=>s+(r.energy??0),0)*scale;
@@ -95,9 +103,10 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
    <label className="flex flex-wrap items-center justify-center gap-2 text-sm mt-4">מספר מנות בכמות הנבחרת <input type="number" min="1" step="1" value={servings} onChange={e=>setServings(e.target.value)} placeholder="למשל 4" className="w-24 bg-white border border-[#D7C8A9] p-2 text-center" /></label>
    {busy&&<p role="status" className="text-center text-sm text-[#806A47] mt-4">משלים אומדנים לרכיבים נוספים…</p>}
    {status&&<div role="status" className="text-center text-sm mt-4"><p>{status}</p><button type="button" className="underline" onClick={()=>setRetry(v=>v+1)}>נסה שוב</button></div>}
+   {unknown>0&&canEdit&&!busy&&<button type="button" className="block mx-auto mt-3 border border-[#806A47] px-4 py-2 text-sm" onClick={()=>setRetry(v=>v+1)}>השלמת חישוב קלוריות</button>}
    {unknown>0&&!canEdit&&<p className="text-xs text-center mt-3">להשלמת רכיבים לא מזוהים יש להתחבר עם הרשאת עריכה.</p>}
    {unknown>0&&<p className="text-sm text-[#806A47] mt-4 text-center" role="status">חישוב חלקי: {unknown} רכיבים ללא אומדן. הסכום אינו סך הקלוריות במתכון.</p>}
-   <details className="mt-5 border-t border-[#D7C8A9] pt-4"><summary className="cursor-pointer font-medium text-[#333A31]">פירוט לפי רכיבים ({rows.length})</summary>
+   <details open className="mt-5 border-t border-[#D7C8A9] pt-4"><summary className="cursor-pointer font-medium text-[#333A31]">פירוט לפי רכיבים ({rows.length})</summary>
     <div className="mt-3 space-y-3">{rows.map(({ing,energy},idx)=><div key={idx} className="text-sm"><div className="flex justify-between gap-3"><span>{ing.name} · {Math.round(ing.amount*scale*100)/100} {UNITS[ing.unit]?.[Language.HE]||ing.unit}</span><span className="shrink-0 text-[#806A47]">{energy===null?'לא חושב':'≈ '+fmt(energy*scale)+' קק״ל'}</span></div>{energy!==null&&total>0&&<div className="h-1 bg-[#EAE5DA] mt-2"><div className="h-full bg-[#8B967F]" style={{width:Math.min(100,energy*scale/total*100)+'%'}}/></div>}</div>)}</div>
    </details>
    <p className="text-xs text-[#806A47] leading-relaxed mt-5">אומדן לפי ערכים כלליים, משקלי מידה מקובלים ובמידת הצורך AI; לא לפי תווית המוצר. גודל רכיבים, מותגים ושיטת הכנה עשויים לשנות את התוצאה. החישוב מתעדכן עם שינוי הכמות.</p>
@@ -284,7 +293,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
           </div>
         </div>
 
-        <NutritionPanel key={recipe.id} ingredients={content.ingredients || []} scale={scale} canEdit={canEdit} />
+        <NutritionPanel key={recipe.id} ingredients={content.ingredients || []} scale={scale} canEdit={canEdit} recipe={recipe} />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           
