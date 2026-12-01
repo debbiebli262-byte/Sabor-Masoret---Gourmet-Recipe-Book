@@ -53,6 +53,21 @@ const energyFor = (ing: RecipeContent['ingredients'][number]): number | null => 
 };
 const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:number;canEdit:boolean;recipe:Recipe}> = ({ingredients,scale,canEdit,recipe}) => {
  const [servings,setServings] = useState('1');
+ const [kinderVariant,setKinderVariant]=useState<'finger'|'cards'>('finger');
+ const isKinderIceCream=/גליד[הת].*קינדר|קינדר.*גליד[הת]/.test(recipe.he.title);
+ const kinderEstimate=(ing:RecipeContent['ingredients'][number]):number|null=>{
+  if(!isKinderIceCream||!Number.isFinite(ing.amount)||ing.amount<=0)return null;
+  const name=ing.name.trim().replace(/\s+/g,' ');
+  if(ing.unit==='tbsp'&&/^(אינסטנט פודינג וניל|פודינג וניל אינסטנט)$/.test(name))return 37.5*ing.amount;
+  if(ing.unit!=='units')return null;
+  if(/^מעדן פרו וניל 20 גרם חלבון$/.test(name))return 130*ing.amount;
+  if(/^משקה חלבון וניל 25 גרם חלבון ללא סוכר$/.test(name))return 140*ing.amount;
+  if(/^קינדר קארדס\s*(?:או|\/)\s*אצבעות? קינדר$/.test(name))return (kinderVariant==='cards'?132:71)*ing.amount;
+  if(/^אצבעות? קינדר$/.test(name))return 71*ing.amount;
+  if(name==='קינדר קארדס')return 132*ing.amount;
+  return null;
+ };
+ const hasKinderChoice=isKinderIceCream&&ingredients.some(i=>i.unit==='units'&&/^קינדר קארדס\s*(?:או|\/)\s*אצבעות? קינדר$/.test(i.name.trim().replace(/\s+/g,' ')));
  const signature=JSON.stringify(ingredients.map(({name,amount,unit})=>({name,amount,unit})));
  const cacheKey='sabor-nutrition-v3:'+signature;
  const saved=(recipe as Recipe & {nutrition?:{signature:string;values:Record<number,number>}}).nutrition;
@@ -68,7 +83,7 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
   try{const cached=localStorage.getItem(cacheKey);if(cached){const parsed=JSON.parse(cached);if(parsed&&typeof parsed==='object')initial=parsed;}}catch{}
   initial={...initial,...persisted};
   setExtra(initial);
-  const missing=ingredients.map((ing,index)=>({ing,index})).filter(({ing,index})=>energyFor(ing)===null&&initial[index]===undefined&&Number.isFinite(ing.amount)&&ing.amount>0);
+  const missing=ingredients.map((ing,index)=>({ing,index})).filter(({ing,index})=>kinderEstimate(ing)===null&&energyFor(ing)===null&&initial[index]===undefined&&Number.isFinite(ing.amount)&&ing.amount>0);
   if(canEdit&&Object.keys(initial).length&&!persisted)updateDoc(doc(db,'recipes',recipe.id),{nutrition:{signature,values:initial}}).catch(()=>{});
   if(!missing.length||!canEdit||!auth.currentUser)return ()=>{active=false};
   const controller=new AbortController();
@@ -87,7 +102,7 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
   })();
   return ()=>{active=false;controller.abort();};
  },[signature,canEdit,retry,recipe.id]);
- const rows = ingredients.map((ing,index)=>({ing,energy:energyFor(ing)??persisted?.[index]??extra[index]??null}));
+ const rows = ingredients.map((ing,index)=>({ing,energy:kinderEstimate(ing)??energyFor(ing)??persisted?.[index]??extra[index]??null}));
  const known = rows.filter(r=>r.energy!==null);
  const unknown = rows.length-known.length;
  const total = known.reduce((s,r)=>s+(r.energy??0),0)*scale;
@@ -100,6 +115,8 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
      <div className="px-2"><div className="text-xs text-[#806A47]">{unknown?'סכום רכיבים מזוהים':'כל הכמות הנבחרת'}</div><div className="serif text-3xl md:text-4xl text-[#333A31] my-2">{known.length?'≈ '+fmt(total):'—'}</div><div className="text-xs">קק״ל</div></div>
      <div className="px-2"><div className="text-xs text-[#806A47]">למנה</div><div className="serif text-3xl md:text-4xl text-[#333A31] my-2">{valid&&known.length&&!unknown?'≈ '+fmt(total/n):'—'}</div><div className="text-xs">קק״ל</div></div>
    </div>
+   {hasKinderChoice&&<label className="flex flex-wrap items-center justify-center gap-2 text-sm mt-4">סוג קינדר <select value={kinderVariant} onChange={e=>setKinderVariant(e.target.value==='cards'?'cards':'finger')} className="bg-white border border-[#D7C8A9] p-2"><option value="finger">אצבע קינדר (12.5 גרם)</option><option value="cards">קינדר קארדס (25.6 גרם)</option></select></label>}
+   {isKinderIceCream&&<p className="text-xs text-[#806A47] text-center mt-3">אומדן לפי מעדן 200 גרם, משקה 350 מ״ל ופודינג 20 גרם לשתי כפות; יש לבדוק את תוויות המוצרים בפועל.</p>}
    <label className="flex flex-wrap items-center justify-center gap-2 text-sm mt-4">מספר מנות בכמות הנבחרת <input type="number" min="1" step="1" value={servings} onChange={e=>setServings(e.target.value)} placeholder="למשל 4" className="w-24 bg-white border border-[#D7C8A9] p-2 text-center" /></label>
    {busy&&<p role="status" className="text-center text-sm text-[#806A47] mt-4">משלים אומדנים לרכיבים נוספים…</p>}
    {status&&<div role="status" className="text-center text-sm mt-4"><p>{status}</p><button type="button" className="underline" onClick={()=>setRetry(v=>v+1)}>נסה שוב</button></div>}
