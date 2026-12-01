@@ -86,6 +86,8 @@ const App: React.FC = () => {
   const readRecipeId = () => { const hash=window.location.hash; if(!hash.startsWith('#recipe/'))return null; try{return decodeURIComponent(hash.slice(8))||null}catch{return null} };
   const [selectedRecipeId,setSelectedRecipeId]=useState<string|null>(readRecipeId);
   const [recipesLoaded,setRecipesLoaded]=useState(false);
+  const [recipesError,setRecipesError]=useState('');
+  const [reloadRecipes,setReloadRecipes]=useState(0);
   const selectedRecipe=recipes.find(r=>r.id===selectedRecipeId&&!r.deletedAt)||null;
   const setSelectedRecipe=(recipe:Recipe|null)=>{
     setSelectedRecipeId(recipe?.id||null);
@@ -128,25 +130,16 @@ const App: React.FC = () => {
 
   // Firestore Listeners & Auto-seeding
   useEffect(() => {
-    const recipesQuery = query(
-      collection(db, 'recipes'),
-      orderBy('createdAt', 'desc')
-    );
-    const unsubRecipes = onSnapshot(recipesQuery, async (snapshot) => {
-      if (snapshot.empty && canEdit) {
-        // Seed initial recipes to Firestore if it is completely empty
-        try {
-          for (const r of INITIAL_RECIPES) {
-            await setDoc(doc(db, 'recipes', r.id), r);
-          }
-        } catch (err) {
-          console.error("Failed to seed initial recipes:", err);
-        }
-      } else {
-        const docs = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Recipe));
-        setRecipes(docs);
-        setRecipesLoaded(true);
-      }
+    // Read the whole collection: orderBy would exclude documents without createdAt.
+    const unsubRecipes = onSnapshot(collection(db, 'recipes'), {includeMetadataChanges:true}, snapshot => {
+      if(snapshot.empty && snapshot.metadata.fromCache)return;
+      const docs = snapshot.docs.map(d => ({...d.data(), id:d.id} as Recipe));
+      setRecipes(docs);
+      setRecipesLoaded(true);
+      setRecipesError('');
+    }, error => {
+      console.error('Recipe read failed',error);
+      setRecipesError('לא ניתן לטעון את המתכונים כרגע ('+error.code+').');
     });
 
     const categoriesQuery = query(collection(db, 'categories'));
@@ -170,7 +163,7 @@ const App: React.FC = () => {
       unsubRecipes();
       unsubCategories();
     };
-  }, [canEdit]);
+  }, [canEdit,reloadRecipes]);
 
   useEffect(() => {
     const handler = setTimeout(() => setDebouncedQuery(searchQuery), 300);
@@ -482,8 +475,9 @@ const App: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-10 lg:gap-16 animate-in fade-in duration-1000">
+            {recipesError&&<div role="alert" className="col-span-full text-center border border-[#D7C8A9] p-5"><p>{recipesError}</p><button className="underline mt-3" onClick={()=>{setRecipesError('');setReloadRecipes(v=>v+1)}}>נסה שוב</button></div>}
             {processedRecipes.length === 0 ? (
-              <div className="col-span-full py-40 text-center text-[#1C1C1C]/20 serif italic text-3xl">{"אין עדיין מתכונים..."}</div>
+              <div className="col-span-full py-40 text-center text-[#1C1C1C]/20 serif italic text-3xl">{recipesError?"טעינת המתכונים נכשלה":!recipesLoaded?"טוען את המתכונים…":recipes.length?"אין מתכונים התואמים לסינון":"לא נמצאו מתכונים במסד הנתונים"}</div>
             ) : (
               processedRecipes.map(recipe => (
                 <RecipeCard 
