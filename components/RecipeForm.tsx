@@ -4,6 +4,7 @@ import { Recipe, Language, RecipeContent, Ingredient, PrepStep, Unit, Category }
 import { UI_STRINGS, UNITS, categoryLabel } from '../constants';
 import { ingredientGroups, normalizeIngredientHeading, preparationGroups } from '../services/ingredientGroups';
 import { parseIngredientList } from '../services/ingredientParser';
+import { auth } from '../firebase';
 import { generateRecipeImage } from '../services/geminiService';
 
 interface Props {
@@ -84,6 +85,18 @@ const UnitSelect: React.FC<{
   );
 };
 
+type FoodValues={kcal:number|null;protein:number|null;carbs:number|null;fat:number|null};
+const FoodEditor=({ing,onChange}:{ing:Ingredient;onChange:(v:any)=>void})=>{
+ const [query,setQuery]=useState('');const [foods,setFoods]=useState<any[]>([]);const [status,setStatus]=useState('');
+ const saved=(ing as Ingredient & {nutrition?:{name:string;unit:string;values:FoodValues;source:string}}).nutrition;
+ const valid=saved?.name===ing.name&&saved?.unit===ing.unit;
+ const values=valid?saved!.values:{kcal:null,protein:null,carbs:null,fat:null};
+ const amount=Number.isFinite(ing.amount)&&ing.amount>0?ing.amount:0;
+ const fields=[['kcal','קלוריות'],['protein','חלבון (גרם)'],['carbs','פחמימות (גרם)'],['fat','שומן (גרם)']] as const;
+ const save=(v:FoodValues,source:string)=>onChange({name:ing.name,unit:ing.unit,values:v,source});
+ const search=async()=>{setStatus('מחפש…');setFoods([]);try{const token=await auth.currentUser?.getIdToken();const r=await fetch('/api/recipe-ai',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'foodSearch',query:query.trim()})});const d=await r.json();if(!r.ok)throw Error();setFoods(d.foods||[]);setStatus(d.foods?.length?'':'לא נמצאו תוצאות')}catch{setStatus('החיפוש נכשל')}};
+ return <div className="col-span-12 border-b border-[#D7C8A9] pb-3 space-y-2"><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{fields.map(([k,label])=><label key={k} className="text-xs">{label}<input type="number" min="0" step="any" className="block w-full border p-2" value={values[k]===null||!amount?'':Math.round(values[k]!*amount*100)/100} onChange={e=>save({...values,[k]:e.target.value===''||!amount?null:Math.max(0,e.target.valueAsNumber)/amount},'manual')}/></label>)}</div><div className="flex gap-2"><input className="min-w-0 flex-1 border p-2 text-xs" placeholder="חיפוש USDA באנגלית" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" disabled={query.trim().length<2} onClick={search} className="border px-3 text-xs">חיפוש</button></div>{status&&<p className="text-xs">{status}</p>}{foods.map(f=><button key={f.id} type="button" className="block text-xs underline" onClick={()=>{if(ing.unit!=='gram'&&ing.unit!=='kg'){setStatus('יש לבחור גרם או קילוגרם, או להזין ערכים ידנית');return}const factor=ing.unit==='kg'?10:0.01;save({kcal:f.kcal===null?null:f.kcal*factor,protein:f.protein===null?null:f.protein*factor,carbs:f.carbs===null?null:f.carbs*factor,fat:f.fat===null?null:f.fat*factor},'USDA '+f.id);setFoods([])}}>{f.name} {f.brand}</button>)}<p className="text-xs text-[#806A47]">{valid?saved!.source:'ערכים חסרים — ניתן להזין ידנית'}</p></div>
+};
 const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categories, onSave, onCancel, onAddCategory }) => {
   const t = UI_STRINGS[language];
 
@@ -373,6 +386,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                 <input type="number" inputMode="decimal" min="0" step="any" className="ingredient-amount col-span-2 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none text-center focus:bg-white transition-colors" value={Number.isFinite(ing.amount)?ing.amount:""} onChange={e => updateIngredient(ing.id, 'amount', e.target.valueAsNumber)} />
                 <UnitSelect value={ing.unit} onChange={(val) => updateIngredient(ing.id, 'unit', val)} language={language} />
 
+                <FoodEditor ing={ing} onChange={v=>updateIngredient(ing.id,'nutrition' as keyof Ingredient,v)}/>
                 <button onClick={() => removeIngredient(ing.id)} className="ingredient-delete col-span-1 text-red-300 hover:text-red-600 transition-colors flex justify-center"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>
               </div>
             ))}
