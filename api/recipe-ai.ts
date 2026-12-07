@@ -45,6 +45,22 @@ export default async function handler(req:any,res:any){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!await authorized(token))return res.status(403).json({error:'אין הרשאת עריכה'});
+ if(req.body?.action==='foodSearch'){
+  const q=String(req.body.query||'').trim();
+  if(q.length<2||q.length>150)return res.status(400).json({error:'Invalid query'});
+  const key=process.env.USDA_API_KEY;
+  if(!key)return res.status(503).json({error:'USDA unavailable'});
+  try{
+   const response=await fetch('https://api.nal.usda.gov/fdc/v1/foods/search?api_key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q,pageSize:10,dataType:['Foundation','SR Legacy','Branded']})});
+   if(!response.ok)return res.status(502).json({error:'USDA lookup failed'});
+   const data=await response.json();
+   const foods=(data.foods||[]).map((f:any)=>{
+    const nutrient=(id:number)=>{const n=f.foodNutrients?.find((n:any)=>n.nutrientId===id);return typeof n?.value==='number'&&Number.isFinite(n.value)&&n.value>=0?n.value:null};
+    return {id:f.fdcId,name:f.description,brand:f.brandOwner||'',kcal:nutrient(1008),protein:nutrient(1003),carbs:nutrient(1005),fat:nutrient(1004)};
+   });
+   return res.json({foods});
+  }catch{return res.status(502).json({error:'USDA lookup failed'})}
+ }
  const key=process.env.GEMINI_API_KEY;
  if(!key)return res.status(503).json({error:'מפתח Gemini אינו מוגדר בשרת'});
  const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
