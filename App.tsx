@@ -382,7 +382,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      {showPlanner ? <main className="max-w-7xl mx-auto">{WEEKLY_PLANNER_ENABLED&&utilityPage==='weekly'?<WeeklyPlanner recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} onClose={goBook}/>:<ShoppingList recipes={recipes.filter(r=>!r.deletedAt)} loaded={recipesLoaded} onClose={goBook} language={language}/>}</main> : <>
+      {showPlanner ? <main className="max-w-7xl mx-auto">{WEEKLY_PLANNER_ENABLED&&utilityPage==='weekly'?<WeeklyPlanner recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} onClose={goBook}/>:<ShoppingList recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} loaded={recipesLoaded} onClose={goBook} language={language}/>}</main> : <>
       {canEdit && showTrash && <section className="max-w-5xl mx-auto border p-5 mb-6 bg-white"><h2 className="serif text-2xl">{"סל מחזור"}</h2>{recipes.filter(r=>r.deletedAt).length===0&&<p>{"אין מתכונים בסל"}</p>}{recipes.filter(r=>r.deletedAt).map(r=><div key={r.id} className="flex justify-between border-b p-3"><span>{r.he.title}</span><button className="underline" onClick={async()=>{try{await setDoc(doc(db,'recipes',r.id),{deletedAt:null},{merge:true})}catch{alert('השחזור נכשל')}}}>{"שחזור"}</button></div>)}</section>}
       {canEdit && showImportBar && (
         <div className="max-w-7xl mx-auto mb-12 animate-in slide-in-from-top-4 duration-500">
