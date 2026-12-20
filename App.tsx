@@ -3,7 +3,9 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Recipe, Language, RecipeContent, Category } from './types';
 import { UI_STRINGS, DEFAULT_CATEGORIES, categoryLabel } from './constants';
 import { printCookbook } from './services/printCookbook';
-import FamilyPlanner from './components/FamilyPlanner';
+import WeeklyPlanner from './components/WeeklyPlanner';
+import ShoppingList from './components/ShoppingList';
+import { WEEKLY_PLANNER_ENABLED } from './features';
 import RecipeForm from './components/RecipeForm';
 import RecipeView from './components/RecipeView';
 import CategoryManager from './components/CategoryManager';
@@ -103,10 +105,14 @@ const App: React.FC = () => {
   const [installEvent,setInstallEvent]=useState<any>(null);
   useEffect(()=>{const onPrompt=(e:Event)=>{e.preventDefault();setInstallEvent(e)};const installed=()=>setInstallEvent(null);window.addEventListener('beforeinstallprompt',onPrompt);window.addEventListener('appinstalled',installed);return()=>{window.removeEventListener('beforeinstallprompt',onPrompt);window.removeEventListener('appinstalled',installed)}},[]);
   const installApp=async()=>{if(installEvent){await installEvent.prompt();setInstallEvent(null)}else alert('ב-Chrome באנדרואיד: לחצי על ⋮ ובחרי הוספה למסך הבית או התקנת אפליקציה. אם האפשרות אינה מופיעה, פתחי את האתר בדפדפן Chrome.')};
-  const [showPlanner,setShowPlanner]=useState(()=>window.location.hash==='#weekly-menu');
-  useEffect(()=>{const change=()=>{setShowPlanner(window.location.hash==='#weekly-menu');setSelectedRecipeId(readRecipeId());setShowFilters(false);setMobileMenu(false);window.scrollTo(0,0)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
-  const goPlanner=()=>{setShowPlanner(true);setShowFilters(false);setMobileMenu(false);window.location.hash='weekly-menu';window.scrollTo(0,0)};
-  const goBook=()=>{setShowPlanner(false);setMobileMenu(false);setSelectedRecipe(null);window.scrollTo(0,0)};
+  type UtilityPage = 'shopping' | 'weekly' | null;
+  const readUtilityPage = (): UtilityPage => window.location.hash === '#shopping-list' ? 'shopping' : window.location.hash === '#weekly-menu' ? (WEEKLY_PLANNER_ENABLED ? 'weekly' : 'shopping') : null;
+  const [utilityPage,setUtilityPage]=useState<UtilityPage>(readUtilityPage);
+  const showPlanner=utilityPage!==null;
+  useEffect(()=>{const change=()=>{if(!WEEKLY_PLANNER_ENABLED&&window.location.hash==='#weekly-menu')window.history.replaceState(null,'','#shopping-list');setUtilityPage(readUtilityPage());setSelectedRecipeId(readRecipeId());setShowFilters(false);setMobileMenu(false);window.scrollTo(0,0)};if(!WEEKLY_PLANNER_ENABLED&&window.location.hash==='#weekly-menu')change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
+  const goShopping=()=>{setUtilityPage('shopping');setShowFilters(false);setMobileMenu(false);setSelectedRecipeId(null);window.location.hash='shopping-list';window.scrollTo(0,0)};
+  const goWeeklyPlanner=()=>{if(!WEEKLY_PLANNER_ENABLED)return;setUtilityPage('weekly');setShowFilters(false);setMobileMenu(false);setSelectedRecipeId(null);window.location.hash='weekly-menu';window.scrollTo(0,0)};
+  const goBook=()=>{setUtilityPage(null);setMobileMenu(false);setSelectedRecipe(null);window.scrollTo(0,0)};
   const [importFile,setImportFile]=useState<{mimeType:string;data:string}|null>(null);
   const [fileName,setFileName]=useState('');
   const [showTrash,setShowTrash]=useState(false);
@@ -354,7 +360,7 @@ const App: React.FC = () => {
 
           <div className="desktop-actions flex flex-wrap justify-center items-center gap-2">
             {user ? <button onClick={() => signOut(auth).catch(() => alert("ההתנתקות נכשלה"))} className="border px-3 py-2 text-xs">{"התנתקות"} · {canEdit ? "עריכה" : "צפייה בלבד"}</button> : <button onClick={login} className="border px-3 py-2 text-xs">{"כניסה עם Google לעריכה"}</button>}
-            <button onClick={goBook} className={!showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{"ספר המתכונים"}</button><button onClick={goPlanner} className={showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border border-[#A68C58] px-4 py-2 text-sm"}>{"תפריט שבועי וקניות"}</button>
+            <button onClick={goBook} className={!showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{"ספר המתכונים"}</button><button onClick={goShopping} className={utilityPage==='shopping'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border border-[#A68C58] px-4 py-2 text-sm"}>רשימת קניות</button>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner} className={utilityPage==='weekly'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>תפריט שבועי</button>}
             {canEdit && <><button onClick={()=>{goBook();setShowTrash(v=>!v)}} className="border px-3 py-2 text-xs">{"סל מחזור"}</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}} className="border px-3 py-2 text-xs">{"גיבוי"}</button></>}
             {!canEdit && <span className="text-xs text-[#8B7355]">{"צפייה בלבד"}</span>}
             <button disabled={!recipes.length} onClick={() => printEdition(recipes)} className="border border-[#8B7355] px-3 py-2 text-xs">{"הדפסת כל הספר / PDF"}</button>
@@ -376,7 +382,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      {showPlanner ? <main className="max-w-7xl mx-auto"><FamilyPlanner recipes={recipes.filter(r=>!r.deletedAt)} onClose={goBook} language={language}/></main> : <>
+      {showPlanner ? <main className="max-w-7xl mx-auto">{WEEKLY_PLANNER_ENABLED&&utilityPage==='weekly'?<WeeklyPlanner recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} onClose={goBook}/>:<ShoppingList recipes={recipes.filter(r=>!r.deletedAt)} loaded={recipesLoaded} onClose={goBook} language={language}/>}</main> : <>
       {canEdit && showTrash && <section className="max-w-5xl mx-auto border p-5 mb-6 bg-white"><h2 className="serif text-2xl">{"סל מחזור"}</h2>{recipes.filter(r=>r.deletedAt).length===0&&<p>{"אין מתכונים בסל"}</p>}{recipes.filter(r=>r.deletedAt).map(r=><div key={r.id} className="flex justify-between border-b p-3"><span>{r.he.title}</span><button className="underline" onClick={async()=>{try{await setDoc(doc(db,'recipes',r.id),{deletedAt:null},{merge:true})}catch{alert('השחזור נכשל')}}}>{"שחזור"}</button></div>)}</section>}
       {canEdit && showImportBar && (
         <div className="max-w-7xl mx-auto mb-12 animate-in slide-in-from-top-4 duration-500">
@@ -494,8 +500,8 @@ const App: React.FC = () => {
         )}
       </main>
       </>}
-      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}><button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
-      <nav className="mobile-nav" aria-label={"ניווט ראשי"}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{"ספר"}</button><button onClick={()=>{goPlanner()}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>{"תפריט"}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{"מתכון חדש"}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{"עוד"}</button></nav>
+      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>תפריט שבועי</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
+      <nav className="mobile-nav" aria-label={"ניווט ראשי"}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{"ספר"}</button><button onClick={goShopping} aria-label="רשימת קניות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h7M9 14h7M9 18h7"/></svg>{"קניות"}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{"מתכון חדש"}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{"עוד"}</button></nav>
       <div className="hidden md:block"><ScrollToTop /></div>
     </div>
   );
