@@ -1,4 +1,5 @@
 
+import { NUTRITION_ENABLED } from '../features';
 import React, { useEffect, useState } from 'react';
 import { Recipe, Language, RecipeContent, Unit } from '../types';
 import { UI_STRINGS, UNITS } from '../constants';
@@ -310,7 +311,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
           </div>
         </div>
 
-        <NutritionPanel key={recipe.id} ingredients={content.ingredients || []} scale={scale} canEdit={canEdit} recipe={recipe} />
+        {NUTRITION_ENABLED && <NutritionPanel key={recipe.id} ingredients={content.ingredients || []} scale={scale} canEdit={canEdit} recipe={recipe} />}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           

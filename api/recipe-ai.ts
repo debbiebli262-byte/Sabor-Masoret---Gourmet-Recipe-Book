@@ -1,3 +1,4 @@
+import { NUTRITION_ENABLED } from '../features';
 import { GoogleGenAI } from '@google/genai';
 import { createPublicKey, verify } from 'node:crypto';
 const project='gen-lang-client-0620526986';
@@ -45,6 +46,11 @@ export default async function handler(req:any,res:any){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!await authorized(token))return res.status(403).json({error:'אין הרשאת עריכה'});
+ if(!NUTRITION_ENABLED){
+  let action=req.body?.action;
+  if(typeof req.body==='string'){try{action=JSON.parse(req.body)?.action}catch{}}
+  if(action==='nutrition'||action==='foodSearch')return res.status(403).json({error:'חישוב ערכים תזונתיים מושבת זמנית'});
+ }
  if(req.body?.action==='foodSearch'){
   const q=String(req.body.query||'').trim();
   if(q.length<2||q.length>150)return res.status(400).json({error:'Invalid query'});
