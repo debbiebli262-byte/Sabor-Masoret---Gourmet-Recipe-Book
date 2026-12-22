@@ -2,7 +2,7 @@
 import { NUTRITION_ENABLED } from '../features';
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe, Language, RecipeContent, Ingredient, PrepStep, Unit, Category } from '../types';
-import { UI_STRINGS, UNITS, categoryLabel } from '../constants';
+import { UI_STRINGS, UNITS, categoryLabel, isQualitativeUnit } from '../constants';
 import { ingredientGroups, normalizeIngredientHeading, preparationGroups } from '../services/ingredientGroups';
 import { parseIngredientList } from '../services/ingredientParser';
 import { auth } from '../firebase';
@@ -45,16 +45,16 @@ const UnitSelect: React.FC<{
   const selectedLabel = UNITS[value] ? UNITS[value][language] : value;
 
   return (
-    <div className="unit-select relative col-span-2" ref={dropdownRef}>
-      <div 
+    <div className={`unit-select relative ${isQualitativeUnit(value) ? "qualitative-unit col-span-4" : "col-span-2"}`} ref={dropdownRef}>
+      <button type="button" aria-label={'יחידת מידה: '+selectedLabel} aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className="bg-[#F5F5F0] p-4 text-xs cursor-pointer flex justify-between items-center group hover:bg-[#F0EEE6] transition-colors"
+        className="w-full bg-[#F5F5F0] p-4 text-xs cursor-pointer flex justify-between items-center group hover:bg-[#F0EEE6] transition-colors"
       >
         <span className="truncate font-medium text-[#1C1C1C] uppercase tracking-wider">{selectedLabel}</span>
         <svg className={`w-3 h-3 text-[#1C1C1C]/30 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
         </svg>
-      </div>
+      </button>
 
       {isOpen && (
         <div className="absolute z-50 mt-1 w-48 bg-white shadow-2xl border-[0.5px] border-[#1C1C1C]/10 animate-in fade-in zoom-in-95 duration-200">
@@ -71,13 +71,13 @@ const UnitSelect: React.FC<{
           </div>
           <div className="max-h-48 overflow-y-auto">
             {options.map(([key, val]) => (
-              <div 
+              <button type="button"
                 key={key}
                 onClick={() => { onChange(key); setIsOpen(false); setSearch(''); }}
-                className={`p-3 text-[10px] uppercase tracking-[0.1em] cursor-pointer hover:bg-[#8B7355] hover:text-white transition-colors ${value === key ? 'bg-[#1C1C1C] text-white' : 'text-[#1C1C1C]'}`}
+                className={`block w-full text-start p-3 text-[10px] uppercase tracking-[0.1em] cursor-pointer hover:bg-[#8B7355] hover:text-white transition-colors ${value === key ? 'bg-[#1C1C1C] text-white' : 'text-[#1C1C1C]'}`}
               >
                 {val[language]}
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -119,7 +119,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     const {ingredients,unparsed} = parseIngredientList(bulkIngredients);
     if (ingredients.length) setContent(prev=>{const category=normalizeIngredientHeading(prev.ingredients[prev.ingredients.length-1]?.category);return {...prev,ingredients:[...prev.ingredients.filter(i=>i.name.trim()||normalizeIngredientHeading(i.category)!==category),...ingredients.map(i=>({...i,category}))]}});
     setBulkIngredients(unparsed.join('\n'));
-    setBulkMessage('נוספו '+ingredients.length+' מצרכים.'+(unparsed.length?' '+unparsed.length+' שורות לא זוהו; השלימי כמות ויחידה או הוסיפי ידנית.':''));
+    setBulkMessage('נוספו '+ingredients.length+' מצרכים.'+(unparsed.length?' '+unparsed.length+' שורות לא זוהו; בדקי את הכמות או הוסיפי ידנית.':''));
   };
   const [aiPrompt, setAiPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -209,7 +209,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
   const updateIngredient = (id: string, field: keyof Ingredient, value: any) => {
     setContent(prev => ({
       ...prev,
-      ingredients: (prev.ingredients || []).map(ing => ing.id === id ? (field==='unit' && ing.unit==='gram' && value==='kg' ? {...ing,unit:'kg',amount:ing.amount/1000} : field==='unit' && ing.unit==='kg' && value==='gram' ? {...ing,unit:'gram',amount:ing.amount*1000} : { ...ing, [field]: value }) : ing)
+      ingredients: (prev.ingredients || []).map(ing => ing.id === id ? (field==='unit' && isQualitativeUnit(value) ? {...ing,unit:value,amount:0} : field==='unit' && isQualitativeUnit(ing.unit) ? {...ing,unit:value,amount:1} : field==='unit' && ing.unit==='gram' && value==='kg' ? {...ing,unit:'kg',amount:ing.amount/1000} : field==='unit' && ing.unit==='kg' && value==='gram' ? {...ing,unit:'gram',amount:ing.amount*1000} : { ...ing, [field]: value }) : ing)
     }));
   };
 
@@ -373,8 +373,8 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
           </div>
           <div className="bg-[#FAF9F6] border border-[#8B7355]/20 p-4 mb-6 space-y-3">
             <label htmlFor="bulk-ingredients" className="block font-medium text-sm">{"הדבקה מהירה של מצרכים"}</label>
-            <p className="text-xs text-[#6B6255]">מצרך אחד בכל שורה, למשל 250 גרם קמח או קמח 250 גרם. הרשימה תתווסף לקבוצת המצרכים האחרונה.</p>
-            <textarea id="bulk-ingredients" rows={5} className="w-full bg-white border border-[#8B7355]/20 p-3 text-sm outline-none" value={bulkIngredients} onChange={e=>{setBulkIngredients(e.target.value);setBulkMessage('')}} placeholder={'250 גרם קמח\n100 גרם סוכר\n2 ביצים\nחצי כפית מלח'}/>
+            <p className="text-xs text-[#6B6255]">מצרך אחד בכל שורה, למשל 250 גרם קמח, גזר או מלח לפי הטעם. למצרך ללא כמות ניתן לבחור ״ללא כמות״ או ״לפי הטעם״ ביחידת המידה. הרשימה תתווסף לקבוצת המצרכים האחרונה.</p>
+            <textarea id="bulk-ingredients" rows={5} className="w-full bg-white border border-[#8B7355]/20 p-3 text-sm outline-none" value={bulkIngredients} onChange={e=>{setBulkIngredients(e.target.value);setBulkMessage('')}} placeholder={'250 גרם קמח\n100 גרם סוכר\n2 ביצים\nגזר\nמלח לפי הטעם'}/>
             <button type="button" disabled={!bulkIngredients.trim()} onClick={createIngredients} className="bg-[#333A31] text-white px-5 py-3 text-sm disabled:opacity-40">{"צור רשימת מצרכים"}</button>
             {bulkMessage && <p role="status" className="text-sm">{bulkMessage}</p>}
           </div>
@@ -384,7 +384,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
               {section.items.map(ing => (
               <div key={ing.id} className="ingredient-row grid grid-cols-12 gap-3 items-center animate-in fade-in duration-300">
                 <input className="ingredient-name col-span-7 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none focus:bg-white transition-colors" placeholder={t.ingredients} value={ing.name} onChange={e => updateIngredient(ing.id, 'name', e.target.value)} />
-                <input type="number" inputMode="decimal" min="0" step="any" className="ingredient-amount col-span-2 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none text-center focus:bg-white transition-colors" value={Number.isFinite(ing.amount)?ing.amount:""} onChange={e => updateIngredient(ing.id, 'amount', e.target.valueAsNumber)} />
+                {!isQualitativeUnit(ing.unit) && <input aria-label="כמות" type="number" inputMode="decimal" min="0" step="any" className="ingredient-amount col-span-2 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none text-center focus:bg-white transition-colors" value={Number.isFinite(ing.amount)?ing.amount:""} onChange={e => updateIngredient(ing.id, 'amount', e.target.valueAsNumber)} />}
                 <UnitSelect value={ing.unit} onChange={(val) => updateIngredient(ing.id, 'unit', val)} language={language} />
 
                 {NUTRITION_ENABLED && <FoodEditor ing={ing} onChange={v=>updateIngredient(ing.id,'nutrition' as keyof Ingredient,v)}/>}
@@ -431,10 +431,10 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
           <button disabled={saving} onClick={async()=>{
             if(saving)return;
             if(content.instructions.some(step=>!step.text.trim())){alert('יש להשלים את הוראות ההכנה או להסיר שלבים ריקים');return}
-            if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||!Number.isFinite(i.amount)||i.amount<0)){alert('יש להשלים שם וכמות לכל מצרך ושם מתכון');return}
+            if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||(!isQualitativeUnit(i.unit)&&(!Number.isFinite(i.amount)||i.amount<0)))){alert('יש להשלים שם לכל מצרך ושם מתכון, ולבחור כמות או ״ללא כמות״ / ״לפי הטעם״');return}
 
             setSaving(true);
-            try{await onSave({he:content,image,categoryId:categoryId||'',...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
+            try{await onSave({he:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},image,categoryId:categoryId||'',...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
           }} className="flex-1 bg-[#1C1C1C] text-white font-bold py-5 text-xs uppercase tracking-[0.4em] hover:bg-[#8B7355] shadow-2xl transition-all">
             {saving?'שומר מתכון…':t.save}
           </button>

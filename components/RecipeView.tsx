@@ -2,7 +2,7 @@
 import { NUTRITION_ENABLED } from '../features';
 import React, { useEffect, useState } from 'react';
 import { Recipe, Language, RecipeContent, Unit } from '../types';
-import { UI_STRINGS, UNITS } from '../constants';
+import { UI_STRINGS, formatIngredientQuantity } from '../constants';
 import { ingredientGroups, preparationGroups } from '../services/ingredientGroups';
 import { generateRecipeImage } from '../services/geminiService';
 import { auth, db } from '../firebase';
@@ -125,7 +125,7 @@ const NutritionPanel: React.FC<{ingredients:RecipeContent['ingredients'];scale:n
    {unknown>0&&!canEdit&&<p className="text-xs text-center mt-3">להשלמת רכיבים לא מזוהים יש להתחבר עם הרשאת עריכה.</p>}
    {unknown>0&&<p className="text-sm text-[#806A47] mt-4 text-center" role="status">חישוב חלקי: {unknown} רכיבים ללא אומדן. הסכום אינו סך הקלוריות במתכון.</p>}
    <details open className="mt-5 border-t border-[#D7C8A9] pt-4"><summary className="cursor-pointer font-medium text-[#333A31]">פירוט לפי רכיבים ({rows.length})</summary>
-    <div className="mt-3 space-y-3">{rows.map(({ing,energy},idx)=><div key={idx} className="text-sm"><div className="flex justify-between gap-3"><span>{ing.name} · {Math.round(ing.amount*scale*100)/100} {UNITS[ing.unit]?.[Language.HE]||ing.unit}</span><span className="shrink-0 text-[#806A47]">{energy===null?'לא חושב':'≈ '+fmt(energy*scale)+' קק״ל'}</span></div>{energy!==null&&total>0&&<div className="h-1 bg-[#EAE5DA] mt-2"><div className="h-full bg-[#8B967F]" style={{width:Math.min(100,energy*scale/total*100)+'%'}}/></div>}</div>)}</div>
+    <div className="mt-3 space-y-3">{rows.map(({ing,energy},idx)=><div key={idx} className="text-sm"><div className="flex justify-between gap-3"><span>{ing.name}{formatIngredientQuantity(ing,Language.HE,scale) && ' · '+formatIngredientQuantity(ing,Language.HE,scale)}</span><span className="shrink-0 text-[#806A47]">{energy===null?'לא חושב':'≈ '+fmt(energy*scale)+' קק״ל'}</span></div>{energy!==null&&total>0&&<div className="h-1 bg-[#EAE5DA] mt-2"><div className="h-full bg-[#8B967F]" style={{width:Math.min(100,energy*scale/total*100)+'%'}}/></div>}</div>)}</div>
    </details>
    <p className="text-xs text-[#806A47] leading-relaxed mt-5">אומדן לפי ערכים כלליים, משקלי מידה מקובלים ובמידת הצורך AI; לא לפי תווית המוצר. גודל רכיבים, מותגים ושיטת הכנה עשויים לשנות את התוצאה. החישוב מתעדכן עם שינוי הכמות.</p>
  </section>;
@@ -175,21 +175,6 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
     } finally {
       setIsGeneratingImg(false);
     }
-  };
-
-  const getUnitLabel = (unitKey: string) => {
-    if (!unitKey) return '';
-    const unit = UNITS[unitKey as Unit] || UNITS[unitKey] || null;
-
-    if (unit) return unit[language];
-    return unitKey;
-  };
-
-  const formatAmount = (amount: number) => {
-    const scaled = amount * scale;
-    if (scaled === 0) return 0;
-    // Round to 2 decimal places if needed
-    return Math.round(scaled * 100) / 100;
   };
 
   if (!content) {
@@ -280,7 +265,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
       <div className="detail-body p-8 md:p-12">
         <div className="flex flex-wrap justify-center gap-3 mb-6 print:hidden"><button className="border border-[#A68C58] px-4 py-2 text-sm" onClick={()=>setCooking(v=>!v)}>{"מצב בישול"}</button></div>
 
-        {cooking&&<section role="dialog" aria-label="מצב בישול" className="cook-screen fixed inset-0 z-[100] bg-[#FAF9F6] overflow-y-auto p-5 md:p-12"><div className="max-w-3xl mx-auto space-y-6"><div className="flex justify-between items-center"><h2 className="serif text-3xl">{content.title}</h2><button className="border p-2" onClick={()=>setCooking(false)}>{"סיום"}</button></div><h3 className="serif text-xl">{"מצרכים"}</h3>{groupedIngredients.map(({name,items},groupIndex)=><div key={groupIndex} className="space-y-2 border border-[#A68C58]/30 p-3">{!generalGroup(name)&&<h4 className="serif text-xl text-[#806A47]">{name}</h4>}{items.map(i=><label className="flex gap-3 border-b py-2 text-lg" key={i.id}><input type="checkbox" checked={checked.includes(i.id)} onChange={e=>setChecked(p=>e.target.checked?[...p,i.id]:p.filter(x=>x!==i.id))}/><span className={checked.includes(i.id)?'line-through opacity-50':''}>{i.name} · {formatAmount(i.amount)} {getUnitLabel(i.unit)}</span></label>)}</div>)}{groupedInstructions.length>1&&<nav aria-label="קבוצות הכנה" className="flex flex-wrap gap-2">{groupedInstructions.map(g=><button key={g.start} type="button" aria-pressed={activeGroup?.start===g.start} className={activeGroup?.start===g.start?'bg-[#333A31] text-white p-2':'border p-2'} onClick={()=>setStepIndex(g.start)}>{g.name}</button>)}</nav>}<div className="border border-[#A68C58] p-6"><h3 className="text-[#806A47]">{activeGroup&&!generalGroup(activeGroup.name)&&<span className="block serif text-2xl mb-2">{activeGroup.name}</span>}שלב {activeGroup?stepIndex-activeGroup.start+1:0} מתוך {activeGroup?.items.length||0}</h3><p className="text-2xl leading-relaxed my-6 whitespace-pre-wrap">{content.instructions[stepIndex]?.text||'אין הוראות הכנה'}</p><div className="flex justify-between"><button disabled={!stepIndex} className="border p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i-1)}>{"הקודם"}</button><button disabled={stepIndex>=content.instructions.length-1} className="bg-[#333A31] text-white p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i+1)}>{"הבא"}</button></div></div><div className="border p-4 flex flex-wrap items-center gap-3"><label>דקות <input type="number" min="1" max="180" value={minutes} onChange={e=>setMinutes(+e.target.value)} className="w-20 border p-2"/></label><button disabled={!Number.isFinite(minutes)||minutes<=0||minutes>180} className="border p-2" onClick={()=>{setRemaining(Math.ceil(minutes*60));setDeadline(Date.now()+minutes*60000)}}>{"הפעל טיימר"}</button><strong className="text-2xl" aria-live={remaining===0?'polite':'off'}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</strong><button className="border p-2" onClick={()=>{setDeadline(0);setRemaining(0)}}>{"איפוס"}</button></div><p className="text-xs">המסך יישאר פעיל במכשירים תומכים כל עוד מצב הבישול פתוח. הטיימר חזותי.</p></div></section>}
+        {cooking&&<section role="dialog" aria-label="מצב בישול" className="cook-screen fixed inset-0 z-[100] bg-[#FAF9F6] overflow-y-auto p-5 md:p-12"><div className="max-w-3xl mx-auto space-y-6"><div className="flex justify-between items-center"><h2 className="serif text-3xl">{content.title}</h2><button className="border p-2" onClick={()=>setCooking(false)}>{"סיום"}</button></div><h3 className="serif text-xl">{"מצרכים"}</h3>{groupedIngredients.map(({name,items},groupIndex)=><div key={groupIndex} className="space-y-2 border border-[#A68C58]/30 p-3">{!generalGroup(name)&&<h4 className="serif text-xl text-[#806A47]">{name}</h4>}{items.map(i=><label className="flex gap-3 border-b py-2 text-lg" key={i.id}><input type="checkbox" checked={checked.includes(i.id)} onChange={e=>setChecked(p=>e.target.checked?[...p,i.id]:p.filter(x=>x!==i.id))}/><span className={checked.includes(i.id)?'line-through opacity-50':''}>{i.name}{formatIngredientQuantity(i,language,scale) && ' · '+formatIngredientQuantity(i,language,scale)}</span></label>)}</div>)}{groupedInstructions.length>1&&<nav aria-label="קבוצות הכנה" className="flex flex-wrap gap-2">{groupedInstructions.map(g=><button key={g.start} type="button" aria-pressed={activeGroup?.start===g.start} className={activeGroup?.start===g.start?'bg-[#333A31] text-white p-2':'border p-2'} onClick={()=>setStepIndex(g.start)}>{g.name}</button>)}</nav>}<div className="border border-[#A68C58] p-6"><h3 className="text-[#806A47]">{activeGroup&&!generalGroup(activeGroup.name)&&<span className="block serif text-2xl mb-2">{activeGroup.name}</span>}שלב {activeGroup?stepIndex-activeGroup.start+1:0} מתוך {activeGroup?.items.length||0}</h3><p className="text-2xl leading-relaxed my-6 whitespace-pre-wrap">{content.instructions[stepIndex]?.text||'אין הוראות הכנה'}</p><div className="flex justify-between"><button disabled={!stepIndex} className="border p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i-1)}>{"הקודם"}</button><button disabled={stepIndex>=content.instructions.length-1} className="bg-[#333A31] text-white p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i+1)}>{"הבא"}</button></div></div><div className="border p-4 flex flex-wrap items-center gap-3"><label>דקות <input type="number" min="1" max="180" value={minutes} onChange={e=>setMinutes(+e.target.value)} className="w-20 border p-2"/></label><button disabled={!Number.isFinite(minutes)||minutes<=0||minutes>180} className="border p-2" onClick={()=>{setRemaining(Math.ceil(minutes*60));setDeadline(Date.now()+minutes*60000)}}>{"הפעל טיימר"}</button><strong className="text-2xl" aria-live={remaining===0?'polite':'off'}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</strong><button className="border p-2" onClick={()=>{setDeadline(0);setRemaining(0)}}>{"איפוס"}</button></div><p className="text-xs">המסך יישאר פעיל במכשירים תומכים כל עוד מצב הבישול פתוח. הטיימר חזותי.</p></div></section>}
 
         {/* Intro Description & Scaling Controls */}
         <div className="max-w-2xl mx-auto text-center mb-10 space-y-8">
@@ -327,7 +312,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
                       <li key={ing.id} className="flex justify-between items-baseline group">
                         <span className="text-sm font-medium text-[#1C1C1C]">{ing.name}</span>
                         <span className="text-[10px] uppercase tracking-wider text-[#1C1C1C]/40 italic ml-2">
-                          {formatAmount(ing.amount)} {getUnitLabel(ing.unit)}
+                          {formatIngredientQuantity(ing,language,scale)}
                         </span>
                       </li>
                     ))}

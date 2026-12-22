@@ -1,6 +1,6 @@
 import { Recipe, Category, Language } from '../types';
 import { normalizeIngredientHeading } from './ingredientGroups';
-import { UNITS, categoryLabel } from '../constants';
+import { formatIngredientQuantity, categoryLabel } from '../constants';
 
 type Options = {paper?: 'A4'|'A5', photos?: boolean};
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -23,7 +23,6 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
   const sections=groups(ordered,cat);
   const photos=options.photos!==false;
 
-  const unitLabel=(u:string)=>UNITS[u]?.[Language.HE]||u;
   const brand='<div class="brand" dir="ltr">SABOR <i>&amp;</i> MASORET</div>';
   const toc=sections.map((g,j)=>'<div class="toc-group"><div class="toc-heading"><span>'+number(j+1)+'</span><h2>'+esc(g.name)+'</h2></div>'+g.items.map(r=>'<a class="toc-row" href="#recipe-'+ordered.indexOf(r)+'"><span>'+esc(r.he.title)+'</span><span class="dots"></span><span class="index">'+number(ordered.indexOf(r)+1)+'</span></a>').join('')+'</div>').join('');
   const renderRecipe=(r:Recipe)=>{
@@ -31,7 +30,7 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
     const index=ordered.indexOf(r);
     const meta=c as typeof c & {servings?:number;prepTime?:string;cookTime?:string;difficulty?:string;panSize?:string;storage?:string;credit?:string;tags?:string[]};
     const pic=photo(r,photos,'hero-photo');
-    const ing=groups(c.ingredients||[],i=>normalizeIngredientHeading(i.category)).map(g=>'<div class="ingredient-group">'+(!['כללי','General','Général'].includes(g.name)?'<h3>'+esc(g.name)+'</h3>':'')+g.items.map(i=>'<div class="ingredient"><span>'+esc(i.name)+'</span><strong>'+esc(Math.round(i.amount*scale*100)/100)+' <small>'+esc(unitLabel(i.unit))+'</small></strong></div>').join('')+'</div>').join('');
+    const ing=groups(c.ingredients||[],i=>normalizeIngredientHeading(i.category)).map(g=>'<div class="ingredient-group">'+(!['כללי','General','Général'].includes(g.name)?'<h3>'+esc(g.name)+'</h3>':'')+g.items.map(i=>'<div class="ingredient"><span>'+esc(i.name)+'</span><strong>'+esc(formatIngredientQuantity(i,Language.HE,scale))+'</strong></div>').join('')+'</div>').join('');
     let step=0;
     const steps=groups(c.instructions||[],i=>normalizeIngredientHeading(i.category)).map(g=>'<div class="step-group">'+(!['כללי','General','Général'].includes(g.name)?'<h3>'+esc(g.name)+'</h3>':'')+g.items.map(i=>'<div class="step"><b>'+number(++step)+'</b><p>'+esc(i.text)+'</p></div>').join('')+'</div>').join('');
     const facts=[['מנות',meta.servings?String(Math.round(meta.servings*scale*100)/100):scale!==1?'× '+scale:''],['הכנה',meta.prepTime],['בישול',meta.cookTime],['קושי',meta.difficulty],['תבנית',meta.panSize]].filter(x=>x[1]);

@@ -46,10 +46,20 @@ export function parseIngredientList(input:string):{ingredients:Ingredient[];unpa
     let line=original.trim().replace(/^[•●▪\-–*]\s*/,'').replace(/^\d+[.)]\s+/,'');
     if(!line)continue;
     line=line.replace(/[½¼¾⅓⅔⅛]/g,(c,offset)=>((offset>0&&/\d/.test(line[offset-1]))?' ':'')+fractions[c]).replace(/(\d)\s*(?=[א-תa-z])/gi,'$1 ');
+    const qualitative = line.match(/^(.*?)\s*\(?\s*(לפי הטעם|ללא כמות|לפי הצורך|a gusto|al gusto)\s*\)?$/i);
+    if (qualitative && qualitative[1].trim() && !/^\d/.test(qualitative[1].trim())) {
+      const name=qualitative[1].trim().replace(/[:–—-]\s*$/,'');
+      ingredients.push({id:crypto.randomUUID(),name,amount:0,unit:qualitative[2]==='ללא כמות'?'none':'toTaste',category:'כללי'});
+      continue;
+    }
     let measure=parseMeasure(line);let name=measure?.rest||'';
     if(!measure||!name){
       const end=line.match(new RegExp('^(.*?)\\s*[:–—-]?\\s+('+quantity+'\\s*.*)$'));
       if(end){const candidate=parseMeasure(end[2]);if(candidate&&!candidate.rest){measure=candidate;name=end[1].replace(/[:–—-]\s*$/,'').trim();}}
+    }
+    if (!measure && !/^\d|^(?:חצי|רבע|שליש|שני שלישים|שלושת רבעי)\s/.test(line) && !aliases.some(([rx])=>rx.test(line))) {
+      ingredients.push({id:crypto.randomUUID(),name:line,amount:0,unit:'none',category:'כללי'});
+      continue;
     }
     if(!measure||!name||/^\d/.test(name)||/^(?:[-–—]|עד\s+\d)/.test(name)){unparsed.push(original);continue;}
     let {amount,unit}=measure;

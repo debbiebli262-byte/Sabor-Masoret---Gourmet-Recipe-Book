@@ -62,6 +62,16 @@ export const UNITS: Record<string, Record<Language, string>> = {
   units: { [Language.HE]: 'יחידות' },
   ml: { [Language.HE]: 'מ"ל' },
   liters: { [Language.HE]: 'ליטר' },
+  none: { [Language.HE]: 'ללא כמות' },
+  toTaste: { [Language.HE]: 'לפי הטעם' },
 };
+
+// Qualitative amounts use a zero sentinel in storage, never a printed or scaled number.
+export const isQualitativeUnit = (unit: string): boolean => unit === 'none' || unit === 'toTaste';
+export function formatIngredientQuantity(ingredient: { amount: number; unit: string }, language = Language.HE, scale = 1): string {
+  if (ingredient.unit === 'none') return '';
+  if (ingredient.unit === 'toTaste') return UNITS.toTaste[language];
+  return Math.round(ingredient.amount * scale * 100) / 100 + ' ' + (UNITS[ingredient.unit]?.[language] || ingredient.unit);
+}
 
 export const categoryLabel=(cat:Category|undefined,_language:Language)=>cat?.he||UI_STRINGS[Language.HE].uncategorized;
