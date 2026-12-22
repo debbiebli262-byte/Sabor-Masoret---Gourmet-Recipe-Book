@@ -11,6 +11,7 @@ const aliases: [RegExp, Unit][] = [
   [/^(?:unidades?|unidad)(?=\s|$)/i,'units'],
   [/^(?:pizcas?)(?=\s|$)/i,'pinch'],
   [/^(?:chorritos?)(?=\s|$)/i,'drizzle'],
+  [/^(?:טיפות|טיפת|טיפה|gotas?|drops?)(?=\s|$)/i,'drops'],
   [/^(?:קילוגרמים?|ק["״']?ג|kg)(?=\s|$)/i,'kg'],
   [/^(?:גרמים?|גרם|גר[׳']?|ג[׳']|grams?|g)(?=\s|$)/i,'gram'],
   [/^(?:מיליליטרים?|מ["״']?ל|ml)(?=\s|$)/i,'ml'],

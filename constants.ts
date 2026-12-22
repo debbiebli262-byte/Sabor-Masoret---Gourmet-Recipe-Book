@@ -59,6 +59,7 @@ export const UNITS: Record<string, Record<Language, string>> = {
   cup: { [Language.HE]: 'כוס' },
   pinch: { [Language.HE]: 'קורט' },
   drizzle: { [Language.HE]: 'זילוף' },
+  drops: { [Language.HE]: 'טיפות' },
   units: { [Language.HE]: 'יחידות' },
   ml: { [Language.HE]: 'מ"ל' },
   liters: { [Language.HE]: 'ליטר' },

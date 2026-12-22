@@ -3,7 +3,7 @@ export enum Language {
   HE = 'he'
 }
 
-export type Unit = 'gram' | 'kg' | 'tsp' | 'tbsp' | 'cup' | 'pinch' | 'drizzle' | 'units' | 'ml' | 'liters' | 'none' | 'toTaste';
+export type Unit = 'gram' | 'kg' | 'tsp' | 'tbsp' | 'cup' | 'pinch' | 'drizzle' | 'drops' | 'units' | 'ml' | 'liters' | 'none' | 'toTaste';
 
 export interface Category {
   id: string;

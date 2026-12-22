@@ -38,7 +38,7 @@ const UnitSelect: React.FC<{
   }, []);
 
   const options = Object.entries(UNITS).filter(([key, val]) => 
-    val[language].replace(/["״׳']/g,'').toLowerCase().includes(search.replace(/["״׳']/g,'').toLowerCase()) || (key==='kg' && 'קילוגרם קילו'.includes(search.trim())) || 
+    val[language].replace(/["״׳']/g,'').toLowerCase().includes(search.replace(/["״׳']/g,'').toLowerCase()) || (key==='kg' && 'קילוגרם קילו'.includes(search.trim())) || (key==='drops' && 'טיפה טיפת gotas gota'.includes(search.trim().toLowerCase())) || 
     key.toLowerCase().includes(search.toLowerCase())
   );
 
