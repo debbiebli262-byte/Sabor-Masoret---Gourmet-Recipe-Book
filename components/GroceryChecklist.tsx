@@ -33,7 +33,7 @@ export default function GroceryChecklist({state,change,offline=false,storageErro
   return <section className="grocery-checklist" dir="rtl" aria-labelledby="grocery-title">
     <div className="gc-heading">
       <div><h2 id="grocery-title">מצרכים לקנייה</h2><p>{remaining} לקנייה · {purchased} נרכשו{atHome>0?' · '+atHome+' יש בבית':''}</p></div>
-      <div className="gc-count" aria-label={`${purchased} מתוך ${needed} מוצרים לקנייה נרכשו`}>{purchased}<span> / {needed}</span></div>
+      <div className="gc-count" dir="ltr" aria-label={`${purchased} מתוך ${needed} מוצרים לקנייה נרכשו`}>{purchased}<span> / {needed}</span></div>
     </div>
     <div className="gc-track" role="progressbar" aria-label="התקדמות הקניות" aria-valuenow={purchased} aria-valuemin={0} aria-valuemax={Math.max(needed,1)}><div style={{width:needed?100*purchased/needed+'%':'0%'}}/></div>
     <p className={'gc-status'+(storageError?' gc-error':'')} role="status">{storageError?'השמירה במכשיר נכשלה. אל תסגרי את הדף לפני שתעתיקי את הרשימה.':'השינויים נשמרים אוטומטית במכשיר הזה'}</p>
@@ -43,11 +43,11 @@ export default function GroceryChecklist({state,change,offline=false,storageErro
       <button className="gc-link" disabled={!purchased} onClick={()=>change(v=>({...v,items:v.items.map(i=>i.status==='bought'?{...i,status:'pending'}:i)}))}>איפוס סימוני קנייה</button>
     </div>
     {items.length===0?<div className="gc-empty">{loading?'טוען מצרכים…':'הרשימה עדיין ריקה. אפשר להוסיף מוצר ידנית'+(offline?'.':' או לבחור מתכונים.')}</div>:visible.length===0?<div className="gc-empty">סימנת את כל המוצרים! אפשר לבטל את ההסתרה כדי לראות אותם שוב.</div>:DEPARTMENTS.map(([id,title])=>{
-      const rows=visible.filter(i=>i.department===id);
+      const rows=visible.filter(i=>i.department===id).sort((a,b)=>a.name.localeCompare(b.name,'he'));
       if(!rows.length)return null;
       const total=items.filter(i=>i.department===id&&i.status==='pending').length;
       return <div className="gc-group" key={id}><div className="gc-group-title"><h3>{title}</h3><span>{total} לקנייה</span></div>{rows.map(item=><div key={item.id} className={'gc-item'+(item.status!=='pending'?' gc-done':'')}>
-        {editing?.id===item.id?<form className="gc-edit" onSubmit={e=>{e.preventDefault();if(!editing.name.trim())return;updateItem(item.id,{name:editing.name.trim(),quantity:editing.quantity.trim(),department:editing.department});setEditing(null)}}>
+        {editing?.id===item.id?<form className="gc-edit" onSubmit={e=>{e.preventDefault();if(!editing.name.trim())return;updateItem(item.id,{name:editing.name.trim(),quantity:editing.quantity.trim(),department:editing.department,...(item.status!=='pending'&&(item.name!==editing.name.trim()||item.quantity!==editing.quantity.trim())?{status:'pending'}:{})});setEditing(null)}}>
           <label>שם המוצר<input value={editing.name} onChange={e=>setEditing({...editing,name:e.target.value})} required maxLength={160}/></label>
           <div className="gc-edit-grid"><label>כמות<input value={editing.quantity} onChange={e=>setEditing({...editing,quantity:e.target.value})} placeholder="ללא כמות" maxLength={100}/></label><label>מחלקה<select value={editing.department} onChange={e=>setEditing({...editing,department:e.target.value as Department})}>{DEPARTMENTS.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
           <div className="gc-edit-buttons"><button type="submit" className="gc-primary">שמירה</button><button type="button" className="gc-secondary" onClick={()=>setEditing(null)}>ביטול</button><button type="button" className="gc-danger" onClick={()=>{updateItem(item.id,{removed:true});setEditing(null)}}>הסרה</button></div>

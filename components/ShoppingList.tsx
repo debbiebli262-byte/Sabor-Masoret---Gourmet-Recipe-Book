@@ -127,6 +127,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose }: {
               </li>;
             })}
           </ul>}
+          {loaded&&state.recipeIds.some(id=>!byId.has(id))&&<button type="button" className={buttonStyle+' text-[#98594B] mt-2'} onClick={()=>setRecipes(state.recipeIds.filter(id=>byId.has(id)))}>הסרת מתכונים לא זמינים</button>}
           {counts.size>0 && <p className="text-xs text-[#806A47] mt-3">1 = כמות המתכון המקורית. מוצרים זהים ביחידות תואמות מתאחדים; שינוי כמות המתכון מעדכן את הכמות ומאפס סימון עבור מצרך שהשתנה.</p>}
         </section>
         <button type="button" className="lg:hidden mt-4 w-full min-h-[48px] bg-[#333A31] text-white" onClick={()=>{setMobileView('groceries');document.getElementById('shopping-mobile-tabs')?.scrollIntoView({block:'start'})}}>לרשימת המצרכים ({totals.length})</button>
