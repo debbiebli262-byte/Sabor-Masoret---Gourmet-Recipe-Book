@@ -1,16 +1,15 @@
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { Recipe, Language, RecipeContent, Category } from './types';
+import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
+import { Recipe, Language, Category } from './types';
 import { UI_STRINGS, DEFAULT_CATEGORIES, categoryLabel } from './constants';
 import { printCookbook } from './services/printCookbook';
-import WeeklyPlanner from './components/WeeklyPlanner';
-import ShoppingList from './components/ShoppingList';
+const WeeklyPlanner = lazy(() => import('./components/WeeklyPlanner'));
+const ShoppingList = lazy(() => import('./components/ShoppingList'));
 import { WEEKLY_PLANNER_ENABLED } from './features';
-import RecipeForm from './components/RecipeForm';
-import RecipeView from './components/RecipeView';
-import CategoryManager from './components/CategoryManager';
+const RecipeForm = lazy(() => import('./components/RecipeForm'));
+const RecipeView = lazy(() => import('./components/RecipeView'));
+const CategoryManager = lazy(() => import('./components/CategoryManager'));
 import ScrollToTop from './components/ScrollToTop';
-import { INITIAL_RECIPES } from './seedData';
 import { compactRecipeImage, checkRecipeDocumentSize } from './services/recipeImage';
 import { importRecipeFromUrl } from './services/geminiService';
 import { db, auth } from './firebase';
@@ -24,25 +23,27 @@ import {
   doc, 
   setDoc, 
   deleteDoc, 
-  addDoc,
-  orderBy
+  addDoc
 } from 'firebase/firestore';
 
 type SortOption = 'newest' | 'oldest' | 'alphabetical';
 
-const RecipeCard = React.memo(({ recipe, language, onClick, categories, onUpdate }: { recipe: Recipe, language: Language, onClick: () => void, categories: Category[], onUpdate: (r: Recipe) => void }) => {
+const PAGE_SIZE=24;
+const RecipeCard = React.memo(({ recipe, language, onOpen, categories, priority }: { recipe: Recipe, language: Language, onOpen: (r:Recipe) => void, categories: Category[], priority: boolean }) => {
   const content = recipe.he;
   const category = categories.find(c => c.id === recipe.categoryId);
   const catLabel = categoryLabel(category,language);
 
 
   return (
-    <div onClick={onClick} className="mobile-card group cursor-pointer flex flex-col items-center">
-      <div className="card-photo relative w-full aspect-[4/5] overflow-hidden mb-8 transition-all duration-700 shadow-sm will-change-transform">
+    <div onClick={()=>onOpen(recipe)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onOpen(recipe)}}} className="mobile-card group cursor-pointer flex flex-col items-center">
+      <div className="card-photo relative w-full aspect-[4/5] overflow-hidden mb-8 transition-all duration-700 shadow-sm">
         {recipe.image ? (
           <img 
             src={recipe.image} 
-            loading="lazy"
+            loading={priority?'eager':'lazy'}
+            decoding="async"
+            fetchPriority={priority?'high':'auto'}
             className="w-full h-full object-cover transition-transform duration-[1.5s] group-hover:scale-105" 
             alt={content?.title} 
           />
@@ -91,11 +92,11 @@ const App: React.FC = () => {
   const [recipesError,setRecipesError]=useState('');
   const [reloadRecipes,setReloadRecipes]=useState(0);
   const selectedRecipe=recipes.find(r=>r.id===selectedRecipeId&&!r.deletedAt)||null;
-  const setSelectedRecipe=(recipe:Recipe|null)=>{
+  const setSelectedRecipe=useCallback((recipe:Recipe|null)=>{
     setSelectedRecipeId(recipe?.id||null);
     const next=recipe?'#recipe/'+encodeURIComponent(recipe.id):'#book';
     if(window.location.hash!==next)window.location.hash=next;
-  };
+  },[]);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | 'all'>('all');
@@ -134,42 +135,61 @@ const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [selectedRecipe, showForm, editingRecipe, selectedCategoryId]);
 
-  // Firestore Listeners & Auto-seeding
+  // A persistent local cache already supplies previously loaded recipes. Keep the public
+  // listener independent of sign-in state, and only replace changed documents.
+  const [categoriesEmptyOnServer,setCategoriesEmptyOnServer]=useState(false);
+  const seedingCategories=useRef(false);
   useEffect(() => {
-    // Read the whole collection: orderBy would exclude documents without createdAt.
-    const unsubRecipes = onSnapshot(collection(db, 'recipes'), {includeMetadataChanges:true}, snapshot => {
-      if(snapshot.empty && snapshot.metadata.fromCache)return;
-      const docs = snapshot.docs.map(d => ({...d.data(), id:d.id} as Recipe));
-      setRecipes(docs);
+    const current=new Map<string,Recipe>();
+    let received=false;
+    const unsubRecipes=onSnapshot(collection(db,'recipes'),{includeMetadataChanges:true},snapshot=>{
+      if(snapshot.empty&&snapshot.metadata.fromCache)return;
+      const changes=snapshot.docChanges();
+      if(!received||changes.length){
+        if(!received){
+          snapshot.docs.forEach(d=>current.set(d.id,{...d.data(),id:d.id} as Recipe));
+        }else{
+          changes.forEach(change=>{
+            if(change.type==='removed')current.delete(change.doc.id);
+            else current.set(change.doc.id,{...change.doc.data(),id:change.doc.id} as Recipe);
+          });
+        }
+        received=true;
+        setRecipes(Array.from(current.values()));
+      }
+      // Cached recipes are useful immediately; clear an error only when this
+      // subscription has returned data or a confirmed empty collection.
       setRecipesLoaded(true);
       setRecipesError('');
-    }, error => {
+    },error=>{
       console.error('Recipe read failed',error);
       setRecipesError('לא ניתן לטעון את המתכונים כרגע ('+error.code+').');
     });
+    return unsubRecipes;
+  },[reloadRecipes]);
 
-    const categoriesQuery = query(collection(db, 'categories'));
-    const unsubCategories = onSnapshot(categoriesQuery, async (snapshot) => {
-      if (snapshot.empty && canEdit) {
-        // Seed default categories to Firestore if it is completely empty
-        try {
-          for (const cat of DEFAULT_CATEGORIES) {
-            await setDoc(doc(db, 'categories', cat.id), cat);
-          }
-        } catch (err) {
-          console.error("Failed to seed default categories:", err);
-        }
-      } else {
-        const docs = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as Category));
-        setCategories(docs);
-      }
-    });
+  useEffect(()=>{
+    const unsub=onSnapshot(query(collection(db,'categories')),{includeMetadataChanges:true},snapshot=>{
+      if(snapshot.empty&&snapshot.metadata.fromCache)return;
+      setCategoriesEmptyOnServer(snapshot.empty&&!snapshot.metadata.fromCache);
+      setCategories(old=>{
+        const next=snapshot.docs.map(d=>({...d.data(),id:d.id} as Category));
+        if(old.length===next.length&&old.every((c,i)=>c.id===next[i].id&&c.he===next[i].he&&c.es===next[i].es&&c.userId===next[i].userId))return old;
+        return next;
+      });
+    },err=>console.error('Category read failed',err));
+    return unsub;
+  },[reloadRecipes]);
 
-    return () => {
-      unsubRecipes();
-      unsubCategories();
-    };
-  }, [canEdit,reloadRecipes]);
+  // Preserve the original default-category initialization, but only after an
+  // authoritative empty response, never from an empty local cache.
+  useEffect(()=>{
+    if(!canEdit||!categoriesEmptyOnServer||seedingCategories.current)return;
+    seedingCategories.current=true;
+    void Promise.all(DEFAULT_CATEGORIES.map(cat=>setDoc(doc(db,'categories',cat.id),cat)))
+      .catch(err=>console.error('Failed to seed default categories',err))
+      .finally(()=>{seedingCategories.current=false});
+  },[canEdit,categoriesEmptyOnServer]);
 
   useEffect(() => {
     const handler = setTimeout(() => setDebouncedQuery(searchQuery), 300);
@@ -269,6 +289,7 @@ const App: React.FC = () => {
 
   const t = UI_STRINGS[language];
 
+  const searchIndex=useMemo(()=>new Map(recipes.map(r=>[r.id,{title:(r.he?.title||'').toLowerCase(),ingredients:(r.he?.ingredients||[]).map(i=>(i.name||'').toLowerCase())}])),[recipes]);
   const processedRecipes = useMemo(() => {
     const query = debouncedQuery.trim().toLowerCase();
     const terms = query.split(/\s+/).filter(t => t.length > 0);
@@ -280,12 +301,9 @@ const App: React.FC = () => {
 
       // Text Filter
       if (terms.length === 0) return true;
-      const contents = [recipe.he].filter(Boolean);
-      return terms.every(term => contents.some(content => {
-        const titleMatch = searchInTitle && content.title.toLowerCase().includes(term);
-        const ingredientMatch = searchInIngredients && content.ingredients.some(ing => ing.name.toLowerCase().includes(term));
-        return titleMatch || ingredientMatch;
-      }));
+      const indexed=searchIndex.get(recipe.id);
+      return !!indexed&&terms.every(term=>(searchInTitle&&indexed.title.includes(term))||
+        (searchInIngredients&&indexed.ingredients.some(name=>name.includes(term))));
     });
 
     return filtered.sort((a, b) => {
@@ -298,7 +316,20 @@ const App: React.FC = () => {
       }
       return 0;
     });
-  }, [recipes, debouncedQuery, searchInTitle, searchInIngredients, sortOption, selectedCategoryId]);
+  }, [recipes, searchIndex, debouncedQuery, searchInTitle, searchInIngredients, sortOption, selectedCategoryId]);
+
+  // Render the full searchable library progressively instead of mounting every
+  // full-resolution image and card on the phone at once.
+  const [visibleCount,setVisibleCount]=useState(PAGE_SIZE);
+  const moreRef=useRef<HTMLDivElement|null>(null);
+  useEffect(()=>setVisibleCount(PAGE_SIZE),[debouncedQuery,searchInTitle,searchInIngredients,sortOption,selectedCategoryId]);
+  const galleryActive=!showPlanner&&!selectedRecipeId&&!showForm&&!editingRecipe;
+  useEffect(()=>{
+    const target=moreRef.current;
+    if(!galleryActive||!target||visibleCount>=processedRecipes.length||typeof IntersectionObserver==='undefined')return;
+    const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();setVisibleCount(n=>Math.min(processedRecipes.length,n+PAGE_SIZE))}},{rootMargin:'480px'});
+    observer.observe(target);return()=>observer.disconnect();
+  },[galleryActive,visibleCount,processedRecipes.length]);
 
   return (
     <div className="mobile-main min-h-screen pb-32 px-3 md:px-12 transition-colors duration-700 font-heebo" dir="rtl">
@@ -382,6 +413,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
+      <Suspense fallback={<main className="max-w-7xl mx-auto text-center py-24 text-[#806A47]" role="status">טוען…</main>}>
       {showPlanner ? <main className="max-w-7xl mx-auto">{WEEKLY_PLANNER_ENABLED&&utilityPage==='weekly'?<WeeklyPlanner recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} onClose={goBook}/>:<ShoppingList recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} loaded={recipesLoaded} onClose={goBook} language={language}/>}</main> : <>
       {canEdit && showTrash && <section className="max-w-5xl mx-auto border p-5 mb-6 bg-white"><h2 className="serif text-2xl">{"סל מחזור"}</h2>{recipes.filter(r=>r.deletedAt).length===0&&<p>{"אין מתכונים בסל"}</p>}{recipes.filter(r=>r.deletedAt).map(r=><div key={r.id} className="flex justify-between border-b p-3"><span>{r.he.title}</span><button className="underline" onClick={async()=>{try{await setDoc(doc(db,'recipes',r.id),{deletedAt:null},{merge:true})}catch{alert('השחזור נכשל')}}}>{"שחזור"}</button></div>)}</section>}
       {canEdit && showImportBar && (
@@ -485,21 +517,23 @@ const App: React.FC = () => {
             {processedRecipes.length === 0 ? (
               <div className="col-span-full py-40 text-center text-[#1C1C1C]/20 serif italic text-3xl">{recipesError?"טעינת המתכונים נכשלה":!recipesLoaded?"טוען את המתכונים…":recipes.length?"אין מתכונים התואמים לסינון":"לא נמצאו מתכונים במסד הנתונים"}</div>
             ) : (
-              processedRecipes.map(recipe => (
+              processedRecipes.slice(0,visibleCount).map((recipe,index) => (
                 <RecipeCard 
                   key={recipe.id} 
                   recipe={recipe} 
                   language={language} 
-                  onClick={() => setSelectedRecipe(recipe)} 
+                  onOpen={setSelectedRecipe} 
                   categories={categories} 
-                  onUpdate={(updated) => setRecipes(prev => prev.map(r => r.id === updated.id ? updated : r))}
+                  priority={index<3}
                 />
               ))
             )}
+            {visibleCount<processedRecipes.length&&<div ref={moreRef} className="col-span-full text-center py-7"><button type="button" onClick={()=>setVisibleCount(n=>Math.min(processedRecipes.length,n+PAGE_SIZE))} className="border border-[#D7C8A9] px-5 py-3 text-sm">הצגת מתכונים נוספים ({Math.min(visibleCount,processedRecipes.length)} מתוך {processedRecipes.length})</button></div>}
           </div>
         )}
       </main>
       </>}
+      </Suspense>
       {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>תפריט שבועי</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
       <nav className="mobile-nav" aria-label={"ניווט ראשי"}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{"ספר"}</button><button onClick={goShopping} aria-label="רשימת קניות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h7M9 14h7M9 18h7"/></svg>{"קניות"}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{"מתכון חדש"}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{"עוד"}</button></nav>
       <div className="hidden md:block"><ScrollToTop /></div>

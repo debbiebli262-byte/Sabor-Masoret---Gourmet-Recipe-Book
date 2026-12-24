@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Sabor & Masoret | L'Art de la Cuisine</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/styles.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Inter:wght@300;400;500;600&family=Heebo:wght@300;400;700&display=swap" rel="stylesheet">
@@ -31,17 +31,8 @@
         .rtl { direction: rtl; }
         .ltr { direction: ltr; }
         
-        /* Smooth buttery transitions with GPU acceleration */
-        * {
-            transition: background-color 0.3s ease, border-color 0.3s ease, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        /* Hardware acceleration hints */
-        .will-change-transform {
-            will-change: transform;
-            backface-visibility: hidden;
-        }
-
+        /* Keep animations scoped to controls rather than every element in the gallery. */
+        .will-change-transform:hover { will-change: transform; }
         /* Custom scrollbar */
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: var(--bone); }
@@ -113,18 +104,7 @@
         @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
         @media print{.mobile-nav,.mobile-menu{display:none!important}}
     </style>
-<script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "react": "https://esm.sh/react@^19.2.4",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.42.0",
-    "jspdf": "https://esm.sh/jspdf@2.5.1",
-    "html2canvas": "https://esm.sh/html2canvas@^1.4.1"
-  }
-}
-</script>
+
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#FAF9F6">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
