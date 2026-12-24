@@ -1,34 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Category, Language, Recipe } from '../types';
-import { formatIngredientQuantity } from '../constants';
-import { aggregateIngredients, initialShopping, SHOPPING_KEY, ShoppingState } from '../services/planning';
+import { blankShopping, updateRecipeItems, useShoppingState } from '../services/shopping';
+import GroceryChecklist from './GroceryChecklist';
 
 const PAGE_SIZE = 8;
 const ALL = '__all__';
 const UNCATEGORIZED = '__uncategorized__';
 const buttonStyle = 'min-h-[44px] border border-[#D7C8A9] px-3 text-sm disabled:opacity-40';
 
-export default function ShoppingList({ recipes, categories, loaded, onClose, language = Language.HE }: {
+export default function ShoppingList({ recipes, categories, loaded, onClose }: {
   recipes: Recipe[]; categories: Category[]; loaded: boolean; onClose: () => void; language?: Language;
 }) {
-  const [state, setState] = useState<ShoppingState>(initialShopping);
-  const [storageError, setStorageError] = useState(false);
+  const {state,change,storageError} = useShoppingState();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL);
   const [page, setPage] = useState(0);
-  const [mobileView, setMobileView] = useState<'recipes' | 'groceries'>('recipes');
-  const save = (next: ShoppingState) => {
-    setState(next);
-    try { localStorage.setItem(SHOPPING_KEY, JSON.stringify(next)); setStorageError(false); }
-    catch { setStorageError(true); }
-  };
+  const [mobileView, setMobileView] = useState<'recipes' | 'groceries'>(()=>state.items.some(i=>!i.removed)?'groceries':'recipes');
+  useEffect(()=>{
+    if (loaded && !state.initialized && state.recipeIds.every(id=>recipes.some(r=>r.id===id))) change(current=>current.initialized?current:updateRecipeItems(current,current.recipeIds,recipes));
+  },[loaded,state.initialized,recipes]);
   const setRecipes = (recipeIds: string[]) => {
-    // Preserve purchased marks only for ingredients with unchanged amounts.
-    const old = new Map(aggregateIngredients(state.recipeIds, recipes));
-    const updated = new Map(aggregateIngredients(recipeIds, recipes));
-    save({ recipeIds, checked: state.checked.filter(key => old.get(key)?.amount === updated.get(key)?.amount && updated.has(key)) });
+    if(recipeIds.some(id=>!recipes.some(r=>r.id===id))) {
+      alert('חלק מהמתכונים שנבחרו עדיין לא זמינים. המתיני לטעינה או הסירי את המתכון שאינו זמין כדי לעדכן את הרשימה.');
+      return;
+    }
+    change(current=>updateRecipeItems(current,recipeIds,recipes));
   };
-  const totals = useMemo(() => aggregateIngredients(state.recipeIds, recipes), [state.recipeIds, recipes]);
+  const totals = state.items.filter(i=>!i.removed);
   const byId = useMemo(() => new Map(recipes.map(r => [r.id, r])), [recipes]);
   const categoryNames = useMemo(() => new Map(categories.map(c => [c.id, c.he])), [categories]);
   const categoryFor = (r: Recipe) => r.categoryId && categoryNames.has(r.categoryId) ? r.categoryId : UNCATEGORIZED;
@@ -51,7 +49,6 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
   }, [recipes, search, activeCategory, categoryNames]);
   const pageCount = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   const visiblePage = Math.min(page, pageCount - 1);
-  const purchased = totals.filter(([key]) => state.checked.includes(key)).length;
   const add = (id: string) => {
     if (!byId.has(id)) return;
     setRecipes([...state.recipeIds, id]);
@@ -70,7 +67,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D7C8A9] pb-4 mb-4">
       <button onClick={onClose} className={buttonStyle}>חזרה לספר המתכונים</button>
       <span role="status" className="text-xs text-[#58664E]">{storageError?'השמירה המקומית נכשלה — נסי שוב לפני יציאה':'נשמר במכשיר זה'}</span>
-      <button disabled={!state.recipeIds.length} className={buttonStyle+' text-[#98594B]'} onClick={()=>{if(confirm('לנקות את רשימת הקניות ואת הסימונים?'))save({recipeIds:[],checked:[]})}}>ניקוי הרשימה</button>
+      <button disabled={!state.recipeIds.length&&!state.items.length} className={buttonStyle+' text-[#98594B]'} onClick={()=>{if(confirm('ליצור רשימה חדשה? המתכונים שנבחרו, המוצרים והסימונים ברשימה הנוכחית יימחקו מהמכשיר הזה.'))change(()=>blankShopping())}}>רשימה חדשה</button>
     </div>
     <nav id="shopping-mobile-tabs" className="grid grid-cols-2 gap-1 border border-[#D7C8A9] p-1 mb-4 lg:hidden bg-[#F5F5F0]" aria-label="תצוגת רשימת הקניות">
       <button type="button" aria-pressed={mobileView==='recipes'} onClick={()=>setMobileView('recipes')} className={'min-h-[46px] px-2 text-sm '+(mobileView==='recipes'?'bg-[#333A31] text-white':'text-[#333A31]')}>בחירת מתכונים ({counts.size})</button>
@@ -111,11 +108,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
           <span className="text-xs text-[#806A47]">עמוד {visiblePage+1} מתוך {pageCount}</span>
           <button type="button" className={buttonStyle} disabled={visiblePage+1>=pageCount} onClick={()=>setPage(visiblePage+1)}>הבא</button>
         </div>}
-        <button type="button" className="lg:hidden mt-4 w-full min-h-[48px] bg-[#333A31] text-white" onClick={()=>{setMobileView('groceries');document.getElementById('shopping-mobile-tabs')?.scrollIntoView({block:'start'})}}>לרשימת המצרכים ({totals.length})</button>
-      </section>
-
-      <div className={(mobileView==='groceries'?'block':'hidden lg:block')+' min-w-0 space-y-4'}>
-        <section className="bg-white border border-[#D7C8A9] p-4 md:p-6" aria-labelledby="selected-shopping-recipes">
+        <section className="mt-5 pt-4 border-t border-[#D7C8A9]" aria-labelledby="selected-shopping-recipes">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 id="selected-shopping-recipes" className="serif text-2xl text-[#333A31]">המתכונים שבחרת</h2>
             <span className="text-sm text-[#806A47]">{counts.size} מתכונים</span>
@@ -134,15 +127,17 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
               </li>;
             })}
           </ul>}
-          {counts.size>0 && <p className="text-xs text-[#806A47] mt-3">1 = כמות המתכון המקורית</p>}
+          {counts.size>0 && <p className="text-xs text-[#806A47] mt-3">1 = כמות המתכון המקורית. מוצרים זהים ביחידות תואמות מתאחדים; שינוי כמות המתכון מעדכן את הכמות ומאפס סימון עבור מצרך שהשתנה.</p>}
         </section>
-        <section className="bg-white border border-[#D7C8A9] p-4 md:p-6" aria-labelledby="shopping-ingredients">
-          <div className="flex gap-3 items-center justify-between mb-3"><h2 id="shopping-ingredients" className="serif text-2xl text-[#333A31]">מצרכים לקנייה</h2><span className="text-sm text-[#806A47]" aria-live="polite">{purchased} / {totals.length}</span></div>
-          <div className="h-1 bg-[#E9E3D8] mb-4"><div className="h-full bg-[#58664E]" style={{width:totals.length?`${100*purchased/totals.length}%`:'0%'}}/></div>
-          {totals.length===0?<p className="py-8 text-center text-[#806A47]">{!loaded?'טוען את המצרכים…':'המצרכים של המתכונים שתבחרי יופיעו כאן.'}</p>:totals.map(([key,item])=><label key={key} className="flex gap-3 items-center min-h-[48px] py-3 border-b border-[#E9E3D8] cursor-pointer"><input type="checkbox" className="w-5 h-5 shrink-0 accent-[#333A31]" checked={state.checked.includes(key)} onChange={e=>save({...state,checked:e.target.checked?[...state.checked,key]:state.checked.filter(x=>x!==key)})}/><span className={'flex-1 min-w-0 break-words '+(state.checked.includes(key)?'line-through opacity-50':'')}>{item.name}</span><strong className="text-sm text-left">{formatIngredientQuantity(item,language)||'ללא כמות'}</strong></label>)}
-          {totals.length>0&&<p className="text-xs text-[#806A47] mt-4">מצרכים בעלי שם ויחידה זהים מאוחדים אוטומטית.</p>}
-        </section>
+        <button type="button" className="lg:hidden mt-4 w-full min-h-[48px] bg-[#333A31] text-white" onClick={()=>{setMobileView('groceries');document.getElementById('shopping-mobile-tabs')?.scrollIntoView({block:'start'})}}>לרשימת המצרכים ({totals.length})</button>
+      </section>
+
+      <div className={(mobileView==='groceries'?'block':'hidden lg:block')+' min-w-0 space-y-4'}>
+        {!state.initialized&&loaded&&<p className="text-sm text-[#98594B] bg-[#FAF9F6] p-3 border border-[#D7C8A9]">חלק מהמתכונים של הרשימה הישנה לא זמינים. בדקי את המתכונים שנבחרו כדי להשלים את הטעינה.</p>}
+        <GroceryChecklist state={state} change={change} storageError={storageError} loading={!state.initialized&&!loaded}/>
+
       </div>
     </div>
   </section>;
 }
+
