@@ -7,6 +7,7 @@ import { formatIngredientQuantity, categoryLabel } from '../constants';
 type Options = {paper?: 'A4'|'A5', photos?: boolean};
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const ornament = '<span class="ornament" aria-hidden="true">❦</span>';
+const cornerFlourish='<svg viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><g fill="none" stroke="#ae8b52" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 63C6 31 25 11 62 7M7 42C12 29 22 22 31 24C41 27 31 36 24 31M41 7C29 12 23 22 25 30M15 51C23 48 29 41 27 36M49 15C46 23 38 28 34 26"/><path d="M12 12C5 14 10 30 22 29C17 20 16 15 12 12ZM33 11C27 6 20 8 19 18C26 18 30 15 33 11ZM12 32C5 33 7 43 11 49C16 43 16 36 12 32ZM38 12C49 10 56 17 54 23C47 24 43 20 38 12Z" fill="#cfb487" stroke-width="1.3"/><path d="M7 7h8M7 7v8"/></g></svg>';
 const number = (n:number) => String(n).padStart(2,'0');
 function photo(r:Recipe|undefined, enabled:boolean, cls:string) {
   return enabled && r?.image && /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(r.image) ? '<img class="'+cls+'" src="'+esc(r.image)+'" alt="">' : '';
@@ -46,7 +47,7 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
   const cover=book?'<section class="cover sheet"><img class="cover-art" src="'+esc(coverUrl)+'" alt="Sabor &amp; Masoret — L’Art de la Cuisine"></section><section class="contents sheet"><div class="running">'+brand+'<span>INDEX</span></div><div class="eyebrow">'+"המתכונים שלנו"+'</div><h1>'+"תוכן עניינים"+'</h1><div class="rule">'+ornament+'</div><p class="toc-note">'+"המספרים מציינים את עמודי המתכונים בספר."+'</p>'+toc+'</section>':'';
   const pages=sections.map((g,j)=>{
     const chapterPhoto='<img class="chapter-photo" src="'+esc(new URL(chapterArtwork(g.name),window.location.origin).href)+'" alt="'+esc(g.name)+'">';
-    const divider=book?'<section class="chapter sheet"><div class="chapter-frame"><span class="corner top-right" aria-hidden="true">❦</span><span class="corner top-left" aria-hidden="true">❦</span><span class="corner bottom-right" aria-hidden="true">❦</span><span class="corner bottom-left" aria-hidden="true">❦</span><div class="chapter-center">'+brand+'<span class="chapter-tagline" dir="ltr">L’ART DE LA CUISINE</span><div class="chapter-rule">'+ornament+'</div><div class="chapter-label">פרק '+number(j+1)+'</div><h1>'+esc(g.name)+'</h1><div class="chapter-rule chapter-title-rule"></div><p class="chapter-count">'+g.items.length+(g.items.length===1?' מתכון':' מתכונים')+'</p>'+(chapterPhoto?'<div class="chapter-photo-mat">'+chapterPhoto+'</div>':'')+'<div class="chapter-closing">'+ornament+'<span>מתוך ספר המתכונים שלנו</span></div></div><span class="chapter-page-number"></span></div></section>':'';
+    const divider=book?'<section class="chapter sheet"><div class="chapter-frame"><span class="corner top-right" aria-hidden="true">'+cornerFlourish+'</span><span class="corner top-left" aria-hidden="true">'+cornerFlourish+'</span><span class="corner bottom-right" aria-hidden="true">'+cornerFlourish+'</span><span class="corner bottom-left" aria-hidden="true">'+cornerFlourish+'</span><div class="chapter-center">'+brand+'<span class="chapter-tagline" dir="ltr">L’ART DE LA CUISINE</span><div class="chapter-rule">'+ornament+'</div><div class="chapter-label">פרק '+number(j+1)+'</div><h1>'+esc(g.name)+'</h1><div class="chapter-rule chapter-title-rule"></div><p class="chapter-count">'+g.items.length+(g.items.length===1?' מתכון':' מתכונים')+'</p>'+(chapterPhoto?'<div class="chapter-photo-mat">'+chapterPhoto+'</div>':'')+'<div class="chapter-closing">'+ornament+'<span>מתוך ספר המתכונים שלנו</span></div></div><span class="chapter-page-number"></span></div></section>':'';
     return divider+g.items.map(renderRecipe).join('');
   }).join('');
   const small=options.paper==='A5';
@@ -64,26 +65,27 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
 .toc-row .index{min-width:3ch;text-align:left;white-space:nowrap}
 .continued-title{font-size:18pt;color:#394338;margin-bottom:3mm}
 .compact-hero .hero-photo{height:${options.paper==='A5'?'28mm':'40mm'}}
-/* Classic chapter frontispiece: warm paper, fine double border, inset food photograph. */
-.chapter-frame{position:relative;border:1px solid #a9936c;outline:1px solid #cbb795;outline-offset:-4mm;background:#f5efe3;color:#4b3828;height:${options.paper==='A5'?'188mm':'275mm'};margin:0;padding:${options.paper==='A5'?'13mm 10mm':'17mm 16mm'};display:flex;align-items:center;justify-content:center;text-align:center}
-.chapter-frame .corner{position:absolute;font-family:Georgia,serif;color:#ad9369;font-size:${options.paper==='A5'?'12pt':'17pt'};line-height:1;background:#f5efe3;padding:1mm;z-index:1}
-.corner.top-right{top:2.5mm;right:2.5mm;transform:rotate(90deg)}.corner.top-left{top:2.5mm;left:2.5mm;transform:rotate(0deg)}.corner.bottom-right{bottom:2.5mm;right:2.5mm;transform:rotate(180deg)}.corner.bottom-left{bottom:2.5mm;left:2.5mm;transform:rotate(270deg)}
-.chapter-center{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${options.paper==='A5'?'2mm':'3mm'};min-width:0}
+/* Classic storybook frontispiece: warm paper, gilt double border, and airy watercolor vignette. */
+.chapter-frame{position:relative;border:1.4px solid #a9844f;outline:1px solid #c4a579;outline-offset:-3mm;background:transparent;color:#4b3828;height:${options.paper==='A5'?'188mm':'275mm'};margin:0;padding:${options.paper==='A5'?'10mm 8mm':'12mm 12mm'};display:flex;align-items:center;justify-content:center;text-align:center}
+.chapter-frame .corner{position:absolute;width:${options.paper==='A5'?'9mm':'12mm'};height:${options.paper==='A5'?'9mm':'12mm'};z-index:1;line-height:0;pointer-events:none}
+.chapter-frame .corner svg{width:100%;height:100%;display:block}
+.corner.top-right{top:4mm;right:4mm;transform:rotate(90deg)}.corner.top-left{top:4mm;left:4mm}.corner.bottom-right{bottom:4mm;right:4mm;transform:rotate(180deg)}.corner.bottom-left{bottom:4mm;left:4mm;transform:rotate(270deg)}
+.chapter-center{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:${options.paper==='A5'?'1.4mm':'2.1mm'};min-width:0}
 .chapter-center .brand{font-size:${options.paper==='A5'?'11pt':'14pt'};letter-spacing:.13em;color:#5b4632}
 .chapter-tagline{font: ${options.paper==='A5'?'6.5pt':'8pt'} Georgia,serif;letter-spacing:.23em;color:#947c58}
 .chapter-rule{display:flex;align-items:center;justify-content:center;gap:3mm;margin:1mm auto;color:#b29a69}
 .chapter-rule:before,.chapter-rule:after{content:"";height:1px;background:#b9a17a;width:${options.paper==='A5'?'14mm':'24mm'}}
 .chapter-label{color:#947c58;font-size:${options.paper==='A5'?'8pt':'10pt'};letter-spacing:.18em}
-.chapter-center h1{font-size:${options.paper==='A5'?'29pt':'42pt'};line-height:1.15;margin:0;color:#4b3828;overflow-wrap:anywhere}
+.chapter-center h1{font-size:${options.paper==='A5'?'31pt':'44pt'};line-height:1.15;margin:0;color:#4b3828;overflow-wrap:anywhere}
 .chapter-title-rule{gap:0;margin:0 auto}
 .chapter-count{font-size:${options.paper==='A5'?'8pt':'10pt'};color:#806a4a}
-.chapter-photo-mat{width:${options.paper==='A5'?'82mm':'123mm'};border:1px solid #b69d74;padding:${options.paper==='A5'?'2mm':'3mm'};background:#fdf9ef;margin:${options.paper==='A5'?'3mm 0':'5mm 0'};box-shadow:0 0 0 1px #dfd0b5}
-.chapter-photo{width:100%;height:${options.paper==='A5'?'53mm':'80mm'};object-fit:cover;display:block}
+.chapter-photo-mat{width:100%;max-width:${options.paper==='A5'?'112mm':'165mm'};margin:${options.paper==='A5'?'1mm 0':'2mm 0'};border:0;padding:0;background:transparent;box-shadow:none}
+.chapter-photo{width:100%;height:${options.paper==='A5'?'99mm':'148mm'};object-fit:contain;display:block}
 .chapter-closing{display:flex;flex-direction:column;align-items:center;gap:1mm;font-size:${options.paper==='A5'?'7pt':'9pt'};color:#947c58}
 .no-photos .chapter-photo-mat{display:none}
 .chapter-compact .chapter-frame{padding:8mm}
-.chapter-compact .chapter-center{gap:1mm}
-.chapter-compact .chapter-photo{height:${options.paper==='A5'?'35mm':'58mm'}}
+.chapter-compact .chapter-center{gap:1mm}.chapter-compact .chapter-center h1{font-size:${options.paper==='A5'?'25pt':'36pt'}}
+.chapter-compact .chapter-photo{height:${options.paper==='A5'?'80mm':'124mm'}}
 @media screen{.sheet.book-page{width:${paperWidth}mm;height:${paperHeight-1}mm;max-width:none;padding:${small?'10mm 12mm 13mm':'14mm 15mm 17mm'};}}
 @media print{.sheet.book-page{width:${pageWidth}mm;height:${pageHeight-1}mm;max-width:none;margin:0;padding:0;display:flow-root;break-inside:avoid;page-break-inside:avoid}}
 /* Keep each main section together whenever it can fit on a full page. */
@@ -105,9 +107,9 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
 .directions.compact h2{margin:2mm 0}
 
 .chapter-page-number{position:absolute;bottom:6.5mm;left:0;right:0;text-align:center;font:9pt Georgia,serif;color:#947c58}
-@page cookbook-chapter{size:${options.paper==='A5'?'A5':'A4'};background:#f5efe3;margin:0;@bottom-center{content:none}}
-@media screen{.sheet.book-page.chapter{width:${paperWidth}mm;height:${paperHeight}mm;padding:9mm 8mm;background:#f5efe3}}
-@media print{.sheet.book-page.chapter{page:cookbook-chapter;width:${paperWidth}mm;height:${paperHeight-1}mm;padding:9mm 8mm;background:#f5efe3;margin:0;max-width:none;break-inside:avoid}}
+@page cookbook-chapter{size:${options.paper==='A5'?'A5':'A4'};background:#f7eddc;margin:0;@bottom-center{content:none}}
+@media screen{.sheet.book-page.chapter{width:${paperWidth}mm;height:${paperHeight}mm;padding:9mm 8mm;background:#f7eddc}}
+@media print{.sheet.book-page.chapter{page:cookbook-chapter;width:${paperWidth}mm;height:${paperHeight-1}mm;padding:9mm 8mm;background:#f7eddc;margin:0;max-width:none;break-inside:avoid}}
 /* Inner edge receives additional space to accommodate hardcover binding. */
 .sheet.book-page.chapter.binding-left{padding-left:12mm;padding-right:7mm}
 .sheet.book-page.chapter.binding-right{padding-right:12mm;padding-left:7mm}

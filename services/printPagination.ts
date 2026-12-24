@@ -43,8 +43,17 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     if(original.classList.contains('chapter')){
       const chapter=addPage(clone(original));
       chapter.querySelector('.chapter-page-number')!.textContent=displayNo(pageNo());
-      if(!fits(chapter))chapter.classList.add('chapter-compact');
-      if(!fits(chapter))throw new Error('עמוד קטגוריה ארוך מדי');
+      const chapterFits=()=>{
+        if(!fits(chapter))return false;
+        const frame=chapter.querySelector('.chapter-frame')!.getBoundingClientRect();
+        const center=chapter.querySelector('.chapter-center')!;
+        const footer=chapter.querySelector('.chapter-page-number')!.getBoundingClientRect();
+        return Array.from(center.children).every(c=>{
+          const r=c.getBoundingClientRect();return r.height===0||r.top>=frame.top+safePx&&r.bottom<=footer.top-safePx;
+        });
+      };
+      if(!chapterFits())chapter.classList.add('chapter-compact');
+      if(!chapterFits())throw new Error('עמוד קטגוריה ארוך מדי');
       continue;
     }
     const id=original.id;

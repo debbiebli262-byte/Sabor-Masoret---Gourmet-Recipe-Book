@@ -1,4 +1,4 @@
-// Original editorial still lifes, independent of any individual recipe.
+// Original storybook watercolor vignettes, independent of any individual recipe.
 export function chapterArtwork(name:string):string {
   const key = name.trim().toLowerCase();
   const topics:[RegExp,string][]=[
@@ -12,5 +12,5 @@ export function chapterArtwork(name:string):string {
     [/סלט|salad/,'salads'],
     [/עיקרי|עוף|בשר|דג|פסטה|אורז|main/,'mains'],
   ];
-  return '/chapter-art/'+(topics.find(([pattern])=>pattern.test(key))?.[1]??'general')+'.jpg';
+  return '/chapter-illustrations/'+(topics.find(([pattern])=>pattern.test(key))?.[1]??'general')+'.webp';
 }
