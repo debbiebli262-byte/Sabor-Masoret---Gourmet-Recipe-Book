@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Category, Language } from '../types';
 import { UI_STRINGS, categoryLabel } from '../constants';
+import { selectText } from '../services/localization';
 
 interface Props {
   categories: Category[];
@@ -13,15 +14,15 @@ interface Props {
 }
 
 const CategoryManager: React.FC<Props> = ({ categories, language, onAdd, onUpdate, onDelete, onClose }) => {
-  const t = UI_STRINGS[language];
+  const t = UI_STRINGS[language];const loc=(he:string,es:string)=>selectText(language,he,es);
 
-  const [newCatHe, setNewCatHe] = useState('');
+  const [newCatHe, setNewCatHe] = useState('');const [newCatEs,setNewCatEs]=useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const handleAdd = () => {
-    if (newCatHe.trim()) {
-      onAdd({ [Language.HE]: newCatHe });
-      setNewCatHe('');
+    if (newCatHe.trim()||newCatEs.trim()) {
+      onAdd({he:newCatHe.trim(),...(newCatEs.trim()?{es:newCatEs.trim()}:{})});
+      setNewCatHe('');setNewCatEs('');
     }
   };
 
@@ -42,11 +43,12 @@ const CategoryManager: React.FC<Props> = ({ categories, language, onAdd, onUpdat
               value={newCatHe} 
               onChange={e => setNewCatHe(e.target.value)} 
             />
+            <input className="bg-white p-3 text-xs outline-none" placeholder={loc("שם קטגוריה בספרדית","Nombre en español")} value={newCatEs} onChange={e=>setNewCatEs(e.target.value)}/>
             <button 
               onClick={handleAdd}
               className="bg-[#1C1C1C] text-white py-3 text-[10px] font-bold uppercase tracking-widest hover:bg-[#8B7355] transition-all"
             >
-              + הוסף קטגוריה
+              {loc("+ הוסף קטגוריה","+ Agregar categoría")}
             </button>
           </div>
 
@@ -58,9 +60,10 @@ const CategoryManager: React.FC<Props> = ({ categories, language, onAdd, onUpdat
                   <div className="flex-1 mr-4">
                     <input 
                       className="w-full p-2 text-xs border border-[#1C1C1C]/10" 
-                      value={cat.he} 
-                      onChange={e => onUpdate({ ...cat, [Language.HE]: e.target.value })} 
+                      defaultValue={cat.he}
+                      onBlur={e=>{const name=e.target.value.trim();if(name&&name!==cat.he)onUpdate({...cat,he:name})}} 
                     />
+                    <input className="w-full mt-2 p-2 text-xs border" aria-label={loc("שם בספרדית","Nombre en español")} defaultValue={categoryLabel(cat,Language.ES)} onBlur={e=>{const name=e.target.value.trim();if(name&&name!==categoryLabel(cat,Language.ES))onUpdate({...cat,es:name})}}/>
                   </div>
                 ) : (
                   <div className="flex flex-col">
@@ -73,7 +76,7 @@ const CategoryManager: React.FC<Props> = ({ categories, language, onAdd, onUpdat
                     onClick={() => setEditingId(editingId === cat.id ? null : cat.id)}
                     className="text-[#1C1C1C]/30 hover:text-[#8B7355] text-[10px] font-bold uppercase tracking-widest"
                   >
-                    {editingId === cat.id ? 'OK' : 'ערוך'}
+                    {editingId === cat.id ? 'OK' : loc('ערוך','Editar')}
                   </button>
                   <button 
                     onClick={() => onDelete(cat.id)}

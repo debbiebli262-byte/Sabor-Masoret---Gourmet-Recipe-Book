@@ -2,6 +2,7 @@
  * as the PDF. Browser print fragmentation cannot provide target page numbers. */
 export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5') {
   const doc=w.document, main=doc.querySelector('main')!;
+  const es=doc.documentElement.lang==='es-AR';const loc=(he:string,sp:string)=>es?sp:he;
   const clone=(el:Element)=>el.cloneNode(true) as HTMLElement;
   const make=(tag:string,cls:string)=>{const e=doc.createElement(tag);e.className=cls;return e;};
   const safePx=2*96/25.4;
@@ -34,7 +35,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
         if(!fits(p)){
           r.remove();if(group.children.length===1)group.remove();
           p=start();group=create();r=clone(row);group.append(r);
-          if(!fits(p))throw new Error('שורה ארוכה מדי בתוכן העניינים');
+          if(!fits(p))throw new Error(loc("שורה ארוכה מדי בתוכן העניינים","Una fila del índice es demasiado larga"));
         }
       }
     }
@@ -53,7 +54,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
         });
       };
       if(!chapterFits())chapter.classList.add('chapter-compact');
-      if(!chapterFits())throw new Error('עמוד קטגוריה ארוך מדי');
+      if(!chapterFits())throw new Error(loc("עמוד קטגוריה ארוך מדי","La página del capítulo es demasiado larga"));
       continue;
     }
     const id=original.id;
@@ -134,11 +135,11 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
           if(frontFits)break;
         }
       }
-      if(!frontFits)throw new Error('עמוד מצרכים אינו מספיק');
+      if(!frontFits)throw new Error(loc("עמוד מצרכים אינו מספיק","La página de ingredientes no es suficiente"));
       const back=addPage(make('article','recipe sheet approved-recipe recipe-preparation-page'));
       back.append(clone(running));setRunning(back);
       const head=clone(original.querySelector('.recipe-head')!);
-      const h=head.querySelector('h1')!;h.textContent=title+' · המשך';
+      const h=head.querySelector('h1')!;h.textContent=title+loc(' · המשך',' · continuación');
       head.querySelector('.intro')?.remove();back.append(head);
       const body=make('div','recipe-body');back.append(body);
       const directions=clone(original.querySelector('.directions')!);
@@ -152,7 +153,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
       }
       // A decorative closing line is optional, the recipe content is not.
       back.querySelector('.recipe-footer')?.remove();
-      if(!fits(back)){back.classList.remove('single-prep-column');if(!fits(back))throw new Error('עמוד הכנה אינו מספיק');}
+      if(!fits(back)){back.classList.remove('single-prep-column');if(!fits(back))throw new Error(loc("עמוד הכנה אינו מספיק","La página de preparación no es suficiente"));}
     };
     const render=(layout:string,onlyOne=false,side=false,fallbackHeight?:number)=>{
     let p=addPage(clone(original));
@@ -163,13 +164,13 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     setRunning(p);
     if(fits(p))return;
     p.remove();
-    if(onlyOne)throw new Error('עמוד אחד אינו מספיק');
+    if(onlyOne)throw new Error(loc("עמוד אחד אינו מספיק","Una página no es suficiente"));
     const newRecipePage=(continued=false)=>{
-      if(main.children.length>=firstPage+2)throw new Error('שני עמודים אינם מספיקים');
+      if(main.children.length>=firstPage+2)throw new Error(loc("שני עמודים אינם מספיקים","Dos páginas no son suficientes"));
       const p=addPage(make('article','recipe sheet'));
       if(layout)p.classList.add(...layout.split(' '));
       applyFallback(p);p.append(clone(running));setRunning(p);
-      if(continued){const h=make('h2','continued-title');h.textContent=title+' · המשך';p.append(h);}else p.id=id;
+      if(continued){const h=make('h2','continued-title');h.textContent=title+loc(' · המשך',' · continuación');p.append(h);}else p.id=id;
       return p;
     };
     p=newRecipePage();
@@ -178,7 +179,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
       p.append(clone(child));
     }
     if(!fits(p))p.classList.add('compact-hero');
-    if(!fits(p))throw new Error('כותרת מתכון ארוכה מדי: '+title);
+    if(!fits(p))throw new Error(loc("כותרת מתכון ארוכה מדי: ","Título demasiado largo: ")+title);
     const body=()=>p.querySelector('.recipe-body') as HTMLElement||(()=>{const b=make('div','recipe-body');p.append(b);return b;})();
     const nextPage=()=>{p=newRecipePage(true);};
     // Return a section element containing only the original section heading.
@@ -203,13 +204,13 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
           if(fits(p))continue;
           // Very long instructions must split instead of creating an invisible overflow.
           const content=row.querySelector('p');
-          if(!content)throw new Error('מצרך ארוך מדי: '+title);
+          if(!content)throw new Error(loc("מצרך ארוך מדי: ","Ingrediente demasiado largo: ")+title);
           let words=(content.textContent||'').split(/\s+/);
           let textNode=content;
           while(words.length){
             let lo=1,hi=words.length,best=0;
             while(lo<=hi){const mid=Math.floor((lo+hi)/2);textNode.textContent=words.slice(0,mid).join(' ');if(fits(p)){best=mid;lo=mid+1;}else hi=mid-1;}
-            if(!best)throw new Error('שלב ארוך מדי: '+title);
+            if(!best)throw new Error(loc("שלב ארוך מדי: ","Paso demasiado largo: ")+title);
             textNode.textContent=words.slice(0,best).join(' ');words=words.slice(best);if(!words.length)break;
             nextPage();s=sectionShell(section);s.classList.add('compact');g=groupShell();row=clone(item);g.append(row);
             textNode=row.querySelector('p')!;
@@ -218,7 +219,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
         }
       }
     }
-    const appendBlock=(child:HTMLElement)=>{let x=clone(child);p.append(x);if(fits(p))return;x.remove();nextPage();x=clone(child);p.append(x);if(!fits(p))throw new Error('הערה ארוכה מדי: '+title);};
+    const appendBlock=(child:HTMLElement)=>{let x=clone(child);p.append(x);if(fits(p))return;x.remove();nextPage();x=clone(child);p.append(x);if(!fits(p))throw new Error(loc("הערה ארוכה מדי: ","Nota demasiado larga: ")+title);};
     const notes=original.querySelector('.notes');if(notes)for(const note of Array.from(notes.children))appendBlock(note as HTMLElement);
     for(const child of Array.from(original.children))if(child.matches('.credit'))appendBlock(child as HTMLElement);
     const footer=original.querySelector('.recipe-footer');if(footer){const end=clone(footer);p.append(end);if(!fits(p))end.remove();}
@@ -245,7 +246,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
       candidates.push(['',false],['layout-compact',false],['layout-dense',false],['layout-tight',false]);
       for(const [layout,onlyOne] of candidates)attempt(()=>render(layout,onlyOne));
     }
-    if(!packed)throw new Error('המתכון "'+title+'" ארוך מדי לשני עמודים בגודל '+paper+'. '+(paper==='A5'?'בחרי A4.':'יש לקצר את הטקסט לפני ההדפסה.'));
+    if(!packed)throw new Error(loc('המתכון "','La receta "')+title+loc('" ארוך מדי לשני עמודים בגודל ','" no cabe en dos páginas de tamaño ')+paper+'. '+(paper==='A5'?loc('בחרי A4.','Elegí A4.'):loc('יש לקצר את הטקסט לפני ההדפסה.','Hay que ajustar el texto antes de imprimir.')));
   }
   for(const row of Array.from(main.querySelectorAll<HTMLAnchorElement>('.toc-row'))){const id=row.getAttribute('href')?.slice(1)||'';const n=actual.get(id);if(n!=null)row.querySelector('.index')!.textContent=displayNo(n);}
   return {pages:main.children.length,recipePages:actual};

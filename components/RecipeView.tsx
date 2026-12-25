@@ -1,3 +1,4 @@
+import { recipeContent, hasTranslation, selectText } from '../services/localization';
 
 import { NUTRITION_ENABLED } from '../features';
 import React, { useEffect, useState } from 'react';
@@ -141,7 +142,7 @@ interface Props {
 }
 
 const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDelete, canEdit }) => {
-  const t = UI_STRINGS[language];
+  const t = UI_STRINGS[language];const loc=(he:string,es:string)=>selectText(language,he,es);
 
 
   const [cooking,setCooking]=useState(false);
@@ -150,7 +151,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
   const [minutes,setMinutes]=useState(5);
   const [deadline,setDeadline]=useState(0);
   const [remaining,setRemaining]=useState(0);
-  const content = recipe.he ? {...recipe.he,ingredients:(recipe.he.ingredients||[]).map(i=>i.unit==='gram' && i.amount>=1000 ? {...i,amount:i.amount/1000,unit:'kg' as Unit}:i)} : recipe.he;
+  const currentContent=recipeContent(recipe,language);const content={...currentContent,ingredients:(currentContent.ingredients||[]).map(i=>i.unit==='gram'&&i.amount>=1000?{...i,amount:i.amount/1000,unit:'kg' as Unit}:i)};
   useEffect(()=>{setCooking(false);setChecked([]);setStepIndex(0);setDeadline(0);setRemaining(0)},[recipe.id,language]);
   useEffect(()=>{if(!deadline)return;const tick=()=>{const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));setRemaining(left);if(!left)setDeadline(0)};tick();const id=window.setInterval(tick,250);return()=>clearInterval(id)},[deadline]);
   useEffect(()=>{if(!cooking)return;let lock:any;let active=true;const acquire=async()=>{try{if(document.visibilityState==='visible'){const next=await (navigator as any).wakeLock?.request('screen');if(active)lock=next;else await next?.release()}}catch{}};acquire();document.addEventListener('visibilitychange',acquire);return()=>{active=false;document.removeEventListener('visibilitychange',acquire);lock?.release().catch(()=>{})}},[cooking]);
@@ -190,10 +191,11 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
   const groupedInstructions = preparationGroups(content.instructions || []);
 
   const activeGroup = groupedInstructions.find(g=>stepIndex>=g.start && stepIndex<g.start+g.items.length);
-  const generalGroup = (name:string)=>name==='כללי';
+  const generalGroup = (name:string)=>['כללי','General','Général'].includes(name);
   return (
     <div id={`recipe-${recipe.id}`} className="recipe-detail max-w-5xl mx-auto bg-white shadow-[0_40px_100px_rgba(0,0,0,0.05)] border-[0.5px] border-[#1C1C1C]/5 mb-16 overflow-hidden animate-in fade-in slide-in-from-bottom-12 duration-1000 will-change-transform">
       
+      {!hasTranslation(recipe,language)&&<div role="status" className="p-3 text-sm bg-[#FAF9F6] border-b border-[#D7C8A9]">{loc("התרגום לעברית ממתין להשלמה. מוצגת גרסת המקור.","La traducción al español está pendiente. Se muestra la versión original.")}</div>}
       {/* Editorial Header Image - Height reduced for PDF efficiency */}
       <div className="relative h-[300px] md:h-[470px] overflow-hidden group/header">
         {recipe.image ? (
@@ -211,7 +213,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
               disabled={isGeneratingImg}
               className="text-[#1C1C1C]/30 text-[10px] uppercase tracking-[0.5em] font-bold border-b border-[#1C1C1C]/10 pb-2 hover:text-[#1C1C1C] transition-all"
             >
-              {isGeneratingImg ? 'מייצר...' : 'צור תמונה ב-AI'}
+              {isGeneratingImg ? loc('מייצר...','Generando…') : t.generateImage}
             </button>}
           </div>
         )}
@@ -222,7 +224,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
             type="button"
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(); }} 
             className="flex items-center justify-center w-10 h-10 bg-white/90 backdrop-blur-md hover:bg-[#1C1C1C] hover:text-white transition-all duration-500 shadow-xl border border-white/20" 
-            aria-label="Edit"
+            aria-label={loc("עריכה","Editar")}
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
@@ -232,7 +234,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
             type="button"
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDelete(); }} 
             className="flex items-center justify-center w-10 h-10 bg-white/90 backdrop-blur-md hover:bg-red-600 hover:text-white transition-all duration-500 shadow-xl border border-white/20" 
-            aria-label="Delete"
+            aria-label={loc("מחיקה","Eliminar")}
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
               <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -243,7 +245,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
         <div className="absolute top-3 right-3 md:top-6 md:right-6 z-30 print:hidden">
           <button
             type="button"
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); printCookbook([{...recipe,he:content}], [], false, scale); }}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); printCookbook([recipe], [], false, scale,{language}); }}
             className="bg-[#1C1C1C] text-white px-6 py-3 text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-[#8B7355] transition-all shadow-xl flex items-center gap-2 active:scale-95"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
@@ -263,9 +265,9 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
       </div>
 
       <div className="detail-body p-8 md:p-12">
-        <div className="flex flex-wrap justify-center gap-3 mb-6 print:hidden"><button className="border border-[#A68C58] px-4 py-2 text-sm" onClick={()=>setCooking(v=>!v)}>{"מצב בישול"}</button></div>
+        <div className="flex flex-wrap justify-center gap-3 mb-6 print:hidden"><button className="border border-[#A68C58] px-4 py-2 text-sm" onClick={()=>setCooking(v=>!v)}>{loc("מצב בישול","Modo cocina")}</button></div>
 
-        {cooking&&<section role="dialog" aria-label="מצב בישול" className="cook-screen fixed inset-0 z-[100] bg-[#FAF9F6] overflow-y-auto p-5 md:p-12"><div className="max-w-3xl mx-auto space-y-6"><div className="flex justify-between items-center"><h2 className="serif text-3xl">{content.title}</h2><button className="border p-2" onClick={()=>setCooking(false)}>{"סיום"}</button></div><h3 className="serif text-xl">{"מצרכים"}</h3>{groupedIngredients.map(({name,items},groupIndex)=><div key={groupIndex} className="space-y-2 border border-[#A68C58]/30 p-3">{!generalGroup(name)&&<h4 className="serif text-xl text-[#806A47]">{name}</h4>}{items.map(i=><label className="flex gap-3 border-b py-2 text-lg" key={i.id}><input type="checkbox" checked={checked.includes(i.id)} onChange={e=>setChecked(p=>e.target.checked?[...p,i.id]:p.filter(x=>x!==i.id))}/><span className={checked.includes(i.id)?'line-through opacity-50':''}>{i.name}{formatIngredientQuantity(i,language,scale) && ' · '+formatIngredientQuantity(i,language,scale)}</span></label>)}</div>)}{groupedInstructions.length>1&&<nav aria-label="קבוצות הכנה" className="flex flex-wrap gap-2">{groupedInstructions.map(g=><button key={g.start} type="button" aria-pressed={activeGroup?.start===g.start} className={activeGroup?.start===g.start?'bg-[#333A31] text-white p-2':'border p-2'} onClick={()=>setStepIndex(g.start)}>{g.name}</button>)}</nav>}<div className="border border-[#A68C58] p-6"><h3 className="text-[#806A47]">{activeGroup&&!generalGroup(activeGroup.name)&&<span className="block serif text-2xl mb-2">{activeGroup.name}</span>}שלב {activeGroup?stepIndex-activeGroup.start+1:0} מתוך {activeGroup?.items.length||0}</h3><p className="text-2xl leading-relaxed my-6 whitespace-pre-wrap">{content.instructions[stepIndex]?.text||'אין הוראות הכנה'}</p><div className="flex justify-between"><button disabled={!stepIndex} className="border p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i-1)}>{"הקודם"}</button><button disabled={stepIndex>=content.instructions.length-1} className="bg-[#333A31] text-white p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i+1)}>{"הבא"}</button></div></div><div className="border p-4 flex flex-wrap items-center gap-3"><label>דקות <input type="number" min="1" max="180" value={minutes} onChange={e=>setMinutes(+e.target.value)} className="w-20 border p-2"/></label><button disabled={!Number.isFinite(minutes)||minutes<=0||minutes>180} className="border p-2" onClick={()=>{setRemaining(Math.ceil(minutes*60));setDeadline(Date.now()+minutes*60000)}}>{"הפעל טיימר"}</button><strong className="text-2xl" aria-live={remaining===0?'polite':'off'}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</strong><button className="border p-2" onClick={()=>{setDeadline(0);setRemaining(0)}}>{"איפוס"}</button></div><p className="text-xs">המסך יישאר פעיל במכשירים תומכים כל עוד מצב הבישול פתוח. הטיימר חזותי.</p></div></section>}
+        {cooking&&<section role="dialog" aria-label={loc("מצב בישול","Modo cocina")} className="cook-screen fixed inset-0 z-[100] bg-[#FAF9F6] overflow-y-auto p-5 md:p-12"><div className="max-w-3xl mx-auto space-y-6"><div className="flex justify-between items-center"><h2 className="serif text-3xl">{content.title}</h2><button className="border p-2" onClick={()=>setCooking(false)}>{loc("סיום","Cerrar")}</button></div><h3 className="serif text-xl">{loc("מצרכים","Ingredientes")}</h3>{groupedIngredients.map(({name,items},groupIndex)=><div key={groupIndex} className="space-y-2 border border-[#A68C58]/30 p-3">{!generalGroup(name)&&<h4 className="serif text-xl text-[#806A47]">{name}</h4>}{items.map(i=><label className="flex gap-3 border-b py-2 text-lg" key={i.id}><input type="checkbox" checked={checked.includes(i.id)} onChange={e=>setChecked(p=>e.target.checked?[...p,i.id]:p.filter(x=>x!==i.id))}/><span className={checked.includes(i.id)?'line-through opacity-50':''}>{i.name}{formatIngredientQuantity(i,language,scale) && ' · '+formatIngredientQuantity(i,language,scale)}</span></label>)}</div>)}{groupedInstructions.length>1&&<nav aria-label={loc("קבוצות הכנה","Grupos de preparación")} className="flex flex-wrap gap-2">{groupedInstructions.map(g=><button key={g.start} type="button" aria-pressed={activeGroup?.start===g.start} className={activeGroup?.start===g.start?'bg-[#333A31] text-white p-2':'border p-2'} onClick={()=>setStepIndex(g.start)}>{g.name}</button>)}</nav>}<div className="border border-[#A68C58] p-6"><h3 className="text-[#806A47]">{activeGroup&&!generalGroup(activeGroup.name)&&<span className="block serif text-2xl mb-2">{activeGroup.name}</span>}{loc('שלב','Paso')} {activeGroup?stepIndex-activeGroup.start+1:0} {loc('מתוך','de')} {activeGroup?.items.length||0}</h3><p className="text-2xl leading-relaxed my-6 whitespace-pre-wrap">{content.instructions[stepIndex]?.text||loc("אין הוראות הכנה","No hay indicaciones")}</p><div className="flex justify-between"><button disabled={!stepIndex} className="border p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i-1)}>{loc("הקודם","Anterior")}</button><button disabled={stepIndex>=content.instructions.length-1} className="bg-[#333A31] text-white p-3 disabled:opacity-30" onClick={()=>setStepIndex(i=>i+1)}>{loc("הבא","Siguiente")}</button></div></div><div className="border p-4 flex flex-wrap items-center gap-3"><label>{loc("דקות","Minutos")} <input type="number" min="1" max="180" value={minutes} onChange={e=>setMinutes(+e.target.value)} className="w-20 border p-2"/></label><button disabled={!Number.isFinite(minutes)||minutes<=0||minutes>180} className="border p-2" onClick={()=>{setRemaining(Math.ceil(minutes*60));setDeadline(Date.now()+minutes*60000)}}>{loc("הפעל טיימר","Iniciar temporizador")}</button><strong className="text-2xl" aria-live={remaining===0?'polite':'off'}>{Math.floor(remaining/60)}:{String(remaining%60).padStart(2,'0')}</strong><button className="border p-2" onClick={()=>{setDeadline(0);setRemaining(0)}}>{loc("איפוס","Reiniciar")}</button></div><p className="text-xs">{loc("המסך יישאר פעיל במכשירים תומכים כל עוד מצב הבישול פתוח. הטיימר חזותי.","La pantalla seguirá activa en dispositivos compatibles mientras esté abierto el modo cocina. El temporizador es visual.")}</p></div></section>}
 
         {/* Intro Description & Scaling Controls */}
         <div className="max-w-2xl mx-auto text-center mb-10 space-y-8">
@@ -301,7 +303,7 @@ const RecipeView: React.FC<Props> = ({ recipe, language, onUpdate, onEdit, onDel
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           
           {/* Ingredients Column */}
-          <div className="detail-ingredients lg:col-span-4 border-l-[0.5px] border-[#1C1C1C]/10 pl-6">
+          <div className="detail-ingredients lg:col-span-4 border-e-[0.5px] border-[#1C1C1C]/10 pe-6">
             <h2 className="serif text-lg uppercase tracking-widest text-[#8B7355] mb-6 font-bold italic">{t.ingredients}</h2>
             <div className="space-y-4">
               {groupedIngredients.map(({name:cat,items:ings},index) => (

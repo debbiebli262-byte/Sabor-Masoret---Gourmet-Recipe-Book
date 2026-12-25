@@ -6,14 +6,15 @@ import { UI_STRINGS, UNITS, categoryLabel, isQualitativeUnit } from '../constant
 import { ingredientGroups, normalizeIngredientHeading, preparationGroups } from '../services/ingredientGroups';
 import { parseIngredientList } from '../services/ingredientParser';
 import { auth } from '../firebase';
-import { generateRecipeImage } from '../services/geminiService';
+import { generateRecipeImage, translateRecipeContent } from '../services/geminiService';
+import { selectText, recipeContent, hasTranslation } from '../services/localization';
 
 interface Props {
   language: Language;
   initialRecipe?: Recipe;
   draft?: Recipe;
   categories: Category[];
-  onSave: (recipe: Partial<Recipe>) => Promise<boolean>;
+  onSave: (recipe: Partial<Recipe> & {keepOtherLanguage?:boolean}) => Promise<boolean>;
   onCancel: () => void;
   onAddCategory: (cat: Omit<Category, 'id'>) => Promise<Category | null>;
 }
@@ -23,6 +24,7 @@ const UnitSelect: React.FC<{
   onChange: (val: string) => void;
   language: Language;
 }> = ({ value, onChange, language }) => {
+  const loc=(he:string,es:string)=>selectText(language,he,es);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -46,7 +48,7 @@ const UnitSelect: React.FC<{
 
   return (
     <div className={`unit-select relative ${isQualitativeUnit(value) ? "qualitative-unit col-span-4" : "col-span-2"}`} ref={dropdownRef}>
-      <button type="button" aria-label={'יחידת מידה: '+selectedLabel} aria-expanded={isOpen}
+      <button type="button" aria-label={loc('יחידת מידה: ','Unidad de medida: ')+selectedLabel} aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="w-full bg-[#F5F5F0] p-4 text-xs cursor-pointer flex justify-between items-center group hover:bg-[#F0EEE6] transition-colors"
       >
@@ -63,7 +65,7 @@ const UnitSelect: React.FC<{
               type="text" 
               autoFocus
               className="w-full bg-[#F5F5F0] p-2 text-[10px] outline-none italic"
-              placeholder={'חפש...'}
+              placeholder={loc('חפש...','Buscá…')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onClick={(e) => e.stopPropagation()}
@@ -99,9 +101,8 @@ const FoodEditor=({ing,onChange}:{ing:Ingredient;onChange:(v:any)=>void})=>{
  return <div className="col-span-12 border-b border-[#D7C8A9] pb-3 space-y-2"><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{fields.map(([k,label])=><label key={k} className="text-xs">{label}<input type="number" min="0" step="any" className="block w-full border p-2" value={values[k]===null||!amount?'':Math.round(values[k]!*amount*100)/100} onChange={e=>save({...values,[k]:e.target.value===''||!amount?null:Math.max(0,e.target.valueAsNumber)/amount},'manual')}/></label>)}</div><div className="flex gap-2"><input className="min-w-0 flex-1 border p-2 text-xs" placeholder="חיפוש USDA באנגלית" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" disabled={query.trim().length<2} onClick={search} className="border px-3 text-xs">חיפוש</button></div>{status&&<p className="text-xs">{status}</p>}{foods.map(f=><button key={f.id} type="button" className="block text-xs underline" onClick={()=>{if(ing.unit!=='gram'&&ing.unit!=='kg'){setStatus('יש לבחור גרם או קילוגרם, או להזין ערכים ידנית');return}const factor=ing.unit==='kg'?10:0.01;save({kcal:f.kcal===null?null:f.kcal*factor,protein:f.protein===null?null:f.protein*factor,carbs:f.carbs===null?null:f.carbs*factor,fat:f.fat===null?null:f.fat*factor},'USDA '+f.id);setFoods([])}}>{f.name} {f.brand}</button>)}<p className="text-xs text-[#806A47]">{valid?saved!.source:'ערכים חסרים — ניתן להזין ידנית'}</p></div>
 };
 const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categories, onSave, onCancel, onAddCategory }) => {
-  const t = UI_STRINGS[language];
-
-  const [saving,setSaving]=useState(false);
+  const t = UI_STRINGS[language];const loc=(he:string,es:string)=>selectText(language,he,es);
+  const [saving,setSaving]=useState(false);const [translating,setTranslating]=useState(false);const [autoSync,setAutoSync]=useState(true);const [languageReady,setLanguageReady]=useState(true);
 
   const [content, setContent] = useState<RecipeContent>({
     title: '',
@@ -119,7 +120,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     const {ingredients,unparsed} = parseIngredientList(bulkIngredients);
     if (ingredients.length) setContent(prev=>{const category=normalizeIngredientHeading(prev.ingredients[prev.ingredients.length-1]?.category);return {...prev,ingredients:[...prev.ingredients.filter(i=>i.name.trim()||normalizeIngredientHeading(i.category)!==category),...ingredients.map(i=>({...i,category}))]}});
     setBulkIngredients(unparsed.join('\n'));
-    setBulkMessage('נוספו '+ingredients.length+' מצרכים.'+(unparsed.length?' '+unparsed.length+' שורות לא זוהו; בדקי את הכמות או הוסיפי ידנית.':''));
+    setBulkMessage(loc('נוספו '+ingredients.length+' מצרכים.','Se agregaron '+ingredients.length+' ingredientes.')+(unparsed.length?loc(' '+unparsed.length+' שורות לא זוהו; בדקי את הכמות או הוסיפי ידנית.',' '+unparsed.length+' renglones no se reconocieron; revisá la cantidad o agregalos manualmente.') :''));
   };
   const [aiPrompt, setAiPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -131,7 +132,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
   useEffect(() => {
     const source=initialRecipe||draft;
     if (source) {
-      const existingContent = source.he;
+      const existingContent = recipeContent(source,language);setLanguageReady(hasTranslation(source,language));
 
       
       if (existingContent) {
@@ -145,7 +146,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
       if (source.image) setImage(source.image);
       if (source.categoryId) setCategoryId(source.categoryId);
     }
-  }, [initialRecipe,draft]);
+  }, [initialRecipe,draft,language]);
 
   const blankIngredient=(category:string):Ingredient=>({id:crypto.randomUUID(),name:'',amount:1,unit:'gram',category});
   const addIngredient = (afterId?:string) => {
@@ -158,11 +159,11 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     });
   };
   const addHeading=()=>{
-    const name=window.prompt('שם הכותרת, למשל: לבצק, למילוי או לרוטב')?.trim();
+    const name=window.prompt(loc("שם הכותרת, למשל: לבצק, למילוי או לרוטב","Nombre del grupo, por ejemplo: Masa, Relleno o Salsa"))?.trim();
     if(!name)return;
-    if(normalizeIngredientHeading(name)==='כללי'){alert('בחרי שם ייחודי לכותרת');return}
+    if(normalizeIngredientHeading(name)==='כללי'){alert(loc("בחרי שם ייחודי לכותרת","Elegí un nombre distinto para el grupo"));return}
     setContent(prev=>{
-      if(normalizeIngredientHeading(prev.ingredients[prev.ingredients.length-1]?.category)===name){alert('כותרת זו כבר נמצאת בסוף הרשימה');return prev}
+      if(normalizeIngredientHeading(prev.ingredients[prev.ingredients.length-1]?.category)===name){alert(loc("כותרת זו כבר נמצאת בסוף הרשימה","Este grupo ya está al final de la lista"));return prev}
       return {...prev,ingredients:[...prev.ingredients,blankIngredient(name)]};
     });
   };
@@ -189,10 +190,10 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     });
   };
   const addPrepHeading=()=>{
-    const name=window.prompt('שם הכותרת, למשל: הכנת הבצק, הכנת המילוי או אפייה')?.trim();
+    const name=window.prompt(loc("שם הכותרת, למשל: הכנת הבצק, הכנת המילוי או אפייה","Nombre del grupo, por ejemplo: Masa, Relleno u Horneado"))?.trim();
     if(!name)return;
-    if(normalizeIngredientHeading(name)==='כללי'){alert('בחרי שם אחר לכותרת');return}
-    if(normalizeIngredientHeading(content.instructions[content.instructions.length-1]?.category)===name){alert('כותרת זו כבר נמצאת בסוף הרשימה');return}
+    if(normalizeIngredientHeading(name)==='כללי'){alert(loc("בחרי שם אחר לכותרת","Elegí otro nombre para el grupo"));return}
+    if(normalizeIngredientHeading(content.instructions[content.instructions.length-1]?.category)===name){alert(loc("כותרת זו כבר נמצאת בסוף הרשימה","Este grupo ya está al final de la lista"));return}
     setContent(prev=>({...prev,instructions:[...prev.instructions,blankStep(name)]}));
   };
   const renamePrepHeading=(ids:string[],name:string)=>setContent(prev=>({...prev,instructions:prev.instructions.map(i=>ids.includes(i.id)?{...i,category:normalizeIngredientHeading(name)}:i)}));
@@ -233,22 +234,22 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 450000) {
-      alert('התמונה גדולה מדי. הגודל המרבי להעלאה הוא 450 KB. מומלץ להשתמש בתמונת JPG מוקטנת.');
+      alert(loc("התמונה גדולה מדי. הגודל המרבי להעלאה הוא 450 KB. מומלץ להשתמש בתמונת JPG מוקטנת.","La imagen es demasiado grande. El límite es 450 KB. Usá un JPG más chico."));
       e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onloadend = () => setImage(reader.result as string);
-    reader.onerror = () => alert('לא ניתן לקרוא את התמונה.');
+    reader.onerror = () => alert(loc("לא ניתן לקרוא את התמונה.","No se pudo leer la imagen."));
     reader.readAsDataURL(file);
   };
 
   const handleQuickAddCategory = async () => {
     if (quickCatHe.trim()) {
       const newCat = await onAddCategory({
-        [Language.HE]: quickCatHe
+        [Language.HE]: language===Language.HE?quickCatHe:'',...(language===Language.ES?{es:quickCatHe}:{})
       });
-      if (!newCat) { alert('הוספת הקטגוריה נכשלה'); return; }
+      if (!newCat) { alert(loc("הוספת הקטגוריה נכשלה","No se pudo agregar la categoría")); return; }
       setCategoryId(newCat.id);
       setIsAddingQuickCategory(false);
       setQuickCatHe('');
@@ -259,11 +260,12 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     <div className="recipe-form bg-white p-8 md:p-16 border-[0.5px] border-[#1C1C1C]/10 shadow-2xl max-w-5xl mx-auto animate-in fade-in duration-700 relative">
       <div className="text-center mb-16">
         <h2 className="serif text-4xl font-light text-[#1C1C1C] mb-4 uppercase tracking-tighter">
-          {initialRecipe ? 'עריכת מתכון' : 'מתכון חדש'}
+          {initialRecipe ? loc('עריכת מתכון','Editar receta') : loc('מתכון חדש','Nueva receta')}
         </h2>
         <div className="w-16 h-[1px] bg-[#8B7355] mx-auto"></div>
       </div>
 
+      {(initialRecipe||draft)&&!languageReady&&<section className="bg-[#FAF9F6] border border-[#D7C8A9] p-4 mb-6" role="status"><p>{loc('המתכון עדיין לא תורגם לעברית. אפשר לתרגם את כל התוכן לפני עריכה.','Esta receta todavía no está traducida al español. Traducí el contenido completo antes de editarlo.')}</p><button type="button" disabled={translating} onClick={async()=>{setTranslating(true);try{const translated=await translateRecipeContent(content,language);setContent(translated);setLanguageReady(true);setAutoSync(false)}catch{alert(loc('לא ניתן לתרגם כרגע. המקור נשמר ללא שינוי.','No se pudo traducir en este momento. El original no se modificó.'))}finally{setTranslating(false)}}} className="border border-[#8B7355] px-4 py-2 mt-3">{translating?t.translateLoading:loc('תרגם עכשיו','Traducir ahora')}</button></section>}
       <div className="space-y-16">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
           <div className="space-y-6">
@@ -286,7 +288,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                   onClick={() => setIsAddingQuickCategory(!isAddingQuickCategory)}
                   className="text-[#8B7355] hover:text-[#1C1C1C] text-[9px] font-bold uppercase tracking-widest transition-colors"
                 >
-                  {isAddingQuickCategory ? '-' : '+ הוסף קטגוריה חדשה'}
+                  {isAddingQuickCategory ? '-' : loc('+ הוסף קטגוריה חדשה','+ Agregar categoría')}
                 </button>
               </div>
 
@@ -295,7 +297,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                   <div className="grid grid-cols-1 gap-2">
                     <input 
                       className="bg-white p-2 text-[10px] outline-none border border-transparent focus:border-[#8B7355]/30" 
-                      placeholder={t.categoryNameHe} 
+                      placeholder={loc('שם קטגוריה','Nombre de la categoría')} 
                       value={quickCatHe} 
                       onChange={e => setQuickCatHe(e.target.value)} 
                     />
@@ -342,7 +344,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
           </div>
 
           <div className="space-y-6">
-             <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold block mb-3">{"ויזואליה של המנה"}</label>
+             <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold block mb-3">{loc("ויזואליה של המנה","Imagen del plato")}</label>
              <div className="bg-[#F5F5F0] p-6 space-y-4">
                 <input
                   type="text"
@@ -360,8 +362,8 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                     <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" aria-describedby="recipe-image-limit" />
                   </label>
                 </div>
-                <p id="recipe-image-limit" className="text-sm text-[#806A47] leading-relaxed">גודל תמונה מרבי להעלאה: <strong>450 KB</strong>. מומלץ להשתמש בקובץ JPG בגודל של עד 300 KB.</p>
-                {image && <img src={image} className="w-full aspect-video object-cover grayscale-[0.2] border border-[#1C1C1C]/5 shadow-inner" alt="Preview" />}
+                <p id="recipe-image-limit" className="text-sm text-[#806A47] leading-relaxed">{loc("גודל תמונה מרבי להעלאה:","Tamaño máximo de la imagen:")} <strong>450 KB</strong>{loc(". מומלץ להשתמש בקובץ JPG בגודל של עד 300 KB.",". Se recomienda una imagen JPG de hasta 300 KB.")}</p>
+                {image && <img src={image} className="w-full aspect-video object-cover grayscale-[0.2] border border-[#1C1C1C]/5 shadow-inner" alt={loc("תצוגה מקדימה","Vista previa")} />}
              </div>
           </div>
         </div>
@@ -369,29 +371,29 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
         <section>
           <div className="flex justify-between items-baseline border-b border-[#1C1C1C]/5 pb-3 mb-8">
             <h3 className="serif text-2xl text-[#1C1C1C] italic">{t.ingredients}</h3>
-            <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={addHeading} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ הוספת כותרת</button><button type="button" onClick={()=>addIngredient()} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ {t.addIngredient}</button></div>
+            <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={addHeading} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">{loc("+ הוספת כותרת","+ Agregar encabezado")}</button><button type="button" onClick={()=>addIngredient()} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ {t.addIngredient}</button></div>
           </div>
           <div className="bg-[#FAF9F6] border border-[#8B7355]/20 p-4 mb-6 space-y-3">
-            <label htmlFor="bulk-ingredients" className="block font-medium text-sm">{"הדבקה מהירה של מצרכים"}</label>
-            <p className="text-xs text-[#6B6255]">מצרך אחד בכל שורה, למשל 250 גרם קמח, גזר או מלח לפי הטעם. למצרך ללא כמות ניתן לבחור ״ללא כמות״ או ״לפי הטעם״ ביחידת המידה. הרשימה תתווסף לקבוצת המצרכים האחרונה.</p>
-            <textarea id="bulk-ingredients" rows={5} className="w-full bg-white border border-[#8B7355]/20 p-3 text-sm outline-none" value={bulkIngredients} onChange={e=>{setBulkIngredients(e.target.value);setBulkMessage('')}} placeholder={'250 גרם קמח\n100 גרם סוכר\n2 ביצים\nגזר\nמלח לפי הטעם'}/>
-            <button type="button" disabled={!bulkIngredients.trim()} onClick={createIngredients} className="bg-[#333A31] text-white px-5 py-3 text-sm disabled:opacity-40">{"צור רשימת מצרכים"}</button>
+            <label htmlFor="bulk-ingredients" className="block font-medium text-sm">{loc("הדבקה מהירה של מצרכים","Pegá los ingredientes")}</label>
+            <p className="text-xs text-[#6B6255]">{loc("מצרך אחד בכל שורה, למשל 250 גרם קמח, גזר או מלח לפי הטעם. למצרך ללא כמות ניתן לבחור ״ללא כמות״ או ״לפי הטעם״ ביחידת המידה. הרשימה תתווסף לקבוצת המצרכים האחרונה.","Un ingrediente por renglón, por ejemplo: 250 g de harina, zanahoria o sal a gusto. Si no tiene cantidad elegí «Sin cantidad» o «A gusto». Se agrega al último grupo de ingredientes.")}</p>
+            <textarea id="bulk-ingredients" rows={5} className="w-full bg-white border border-[#8B7355]/20 p-3 text-sm outline-none" value={bulkIngredients} onChange={e=>{setBulkIngredients(e.target.value);setBulkMessage('')}} placeholder={loc('250 גרם קמח\n100 גרם סוכר\n2 ביצים\nגזר\nמלח לפי הטעם','250 g de harina\n100 g de azúcar\n2 huevos\nzanahoria\nsal a gusto')}/>
+            <button type="button" disabled={!bulkIngredients.trim()} onClick={createIngredients} className="bg-[#333A31] text-white px-5 py-3 text-sm disabled:opacity-40">{loc("צור רשימת מצרכים","Crear lista de ingredientes")}</button>
             {bulkMessage && <p role="status" className="text-sm">{bulkMessage}</p>}
           </div>
           <div className="space-y-3">
             {ingredientSections.map((section,index)=><div key={section.items[0].id} className="space-y-3">
-              {section.name!=='כללי'&&<div className="flex items-center gap-2 bg-[#F5F5F0] border-b border-[#D7C8A9] px-3 py-2 mt-4"><input aria-label="שם כותרת המצרכים" key={section.name} defaultValue={section.name} onBlur={e=>renameHeading(section.items.map(i=>i.id),e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#806A47] p-2"/><button type="button" className="text-xs text-[#98594B] px-2" onClick={()=>renameHeading(section.items.map(i=>i.id),ingredientSections[index-1]?.name||'כללי')}>הסר כותרת</button></div>}
+              {section.name!=='כללי'&&<div className="flex items-center gap-2 bg-[#F5F5F0] border-b border-[#D7C8A9] px-3 py-2 mt-4"><input aria-label={loc("שם כותרת המצרכים","Encabezado de ingredientes")} key={section.name} defaultValue={section.name} onBlur={e=>renameHeading(section.items.map(i=>i.id),e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#806A47] p-2"/><button type="button" className="text-xs text-[#98594B] px-2" onClick={()=>renameHeading(section.items.map(i=>i.id),ingredientSections[index-1]?.name||'כללי')}>{loc("הסר כותרת","Quitar encabezado")}</button></div>}
               {section.items.map(ing => (
               <div key={ing.id} className="ingredient-row grid grid-cols-12 gap-3 items-center animate-in fade-in duration-300">
                 <input className="ingredient-name col-span-7 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none focus:bg-white transition-colors" placeholder={t.ingredients} value={ing.name} onChange={e => updateIngredient(ing.id, 'name', e.target.value)} />
-                {!isQualitativeUnit(ing.unit) && <input aria-label="כמות" type="number" inputMode="decimal" min="0" step="any" className="ingredient-amount col-span-2 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none text-center focus:bg-white transition-colors" value={Number.isFinite(ing.amount)?ing.amount:""} onChange={e => updateIngredient(ing.id, 'amount', e.target.valueAsNumber)} />}
+                {!isQualitativeUnit(ing.unit) && <input aria-label={loc("כמות","Cantidad")} type="number" inputMode="decimal" min="0" step="any" className="ingredient-amount col-span-2 min-w-0 bg-[#F5F5F0] p-3 text-xs outline-none text-center focus:bg-white transition-colors" value={Number.isFinite(ing.amount)?ing.amount:""} onChange={e => updateIngredient(ing.id, 'amount', e.target.valueAsNumber)} />}
                 <UnitSelect value={ing.unit} onChange={(val) => updateIngredient(ing.id, 'unit', val)} language={language} />
 
                 {NUTRITION_ENABLED && <FoodEditor ing={ing} onChange={v=>updateIngredient(ing.id,'nutrition' as keyof Ingredient,v)}/>}
                 <button onClick={() => removeIngredient(ing.id)} className="ingredient-delete col-span-1 text-red-300 hover:text-red-600 transition-colors flex justify-center"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>
               </div>
             ))}
-              {section.name!=='כללי'&&<button type="button" onClick={()=>addIngredient(section.items[section.items.length-1].id)} className="text-xs text-[#806A47] px-2 py-2">+ הוסף מצרך לקבוצה</button>}
+              {section.name!=='כללי'&&<button type="button" onClick={()=>addIngredient(section.items[section.items.length-1].id)} className="text-xs text-[#806A47] px-2 py-2">{loc("+ הוסף מצרך לקבוצה","+ Agregar ingrediente al grupo")}</button>}
             </div>)}
           </div>
         </section>
@@ -399,16 +401,16 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
         <section>
           <div className="flex justify-between items-baseline border-b border-[#1C1C1C]/5 pb-3 mb-8">
             <h3 className="serif text-2xl text-[#1C1C1C] italic">{t.instructions}</h3>
-            <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={addPrepHeading} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ הוספת כותרת</button><button type="button" onClick={()=>addStep()} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ {t.addStep}</button></div>
+            <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={addPrepHeading} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">{loc("+ הוספת כותרת","+ Agregar encabezado")}</button><button type="button" onClick={()=>addStep()} className="text-[#8B7355] text-xs font-bold hover:text-[#1C1C1C]">+ {t.addStep}</button></div>
           </div>
           <div className="bg-[#FAF9F6] border border-[#8B7355]/20 p-4 mb-6 space-y-3">
-            <label htmlFor="bulk-steps" className="block font-medium text-sm">{"הדבקה מהירה של הוראות הכנה"}</label>
-            <p className="text-xs text-[#6B6255]">כל שלב בשורה נפרדת. השלבים יתווספו לקבוצה האחרונה.</p><textarea id="bulk-steps" rows={5} value={bulkSteps} onChange={e=>setBulkSteps(e.target.value)} className="w-full bg-white border p-3 text-sm" placeholder={"כל שלב בשורה נפרדת"}/>
-            <button type="button" disabled={!bulkSteps.trim()} onClick={createSteps} className="bg-[#333A31] text-white px-5 py-3 text-sm disabled:opacity-40">{"צור שלבי הכנה"}</button>
+            <label htmlFor="bulk-steps" className="block font-medium text-sm">{loc("הדבקה מהירה של הוראות הכנה","Pegá los pasos de preparación")}</label>
+            <p className="text-xs text-[#6B6255]">{loc("כל שלב בשורה נפרדת. השלבים יתווספו לקבוצה האחרונה.","Un paso por renglón. Los pasos se agregan al último grupo.")}</p><textarea id="bulk-steps" rows={5} value={bulkSteps} onChange={e=>setBulkSteps(e.target.value)} className="w-full bg-white border p-3 text-sm" placeholder={loc("כל שלב בשורה נפרדת","Un paso por renglón")}/>
+            <button type="button" disabled={!bulkSteps.trim()} onClick={createSteps} className="bg-[#333A31] text-white px-5 py-3 text-sm disabled:opacity-40">{loc("צור שלבי הכנה","Crear pasos de preparación")}</button>
           </div>
           <div className="space-y-8">
             {prepSections.map((section,index)=><div key={section.items[0].id} className="space-y-4">
-              {section.name!=='כללי'&&<div className="flex items-center gap-2 bg-[#F5F5F0] border-b border-[#D7C8A9] px-3 py-2"><input aria-label="שם כותרת אופן ההכנה" key={section.name} defaultValue={section.name} onBlur={e=>renamePrepHeading(section.items.map(i=>i.id),e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#806A47] p-2"/><button type="button" className="text-xs text-[#98594B] px-2" onClick={()=>renamePrepHeading(section.items.map(i=>i.id),prepSections[index-1]?.name||'כללי')}>הסר כותרת</button></div>}
+              {section.name!=='כללי'&&<div className="flex items-center gap-2 bg-[#F5F5F0] border-b border-[#D7C8A9] px-3 py-2"><input aria-label={loc("שם כותרת אופן ההכנה","Encabezado de preparación")} key={section.name} defaultValue={section.name} onBlur={e=>renamePrepHeading(section.items.map(i=>i.id),e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}} className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#806A47] p-2"/><button type="button" className="text-xs text-[#98594B] px-2" onClick={()=>renamePrepHeading(section.items.map(i=>i.id),prepSections[index-1]?.name||'כללי')}>{loc("הסר כותרת","Quitar encabezado")}</button></div>}
               {section.items.map((step, idx) => (
               <div key={step.id} className="flex gap-6 items-start animate-in fade-in duration-300">
                 <span className="serif text-3xl text-[#A68C58] italic">{section.start + idx + 1}</span>
@@ -421,22 +423,23 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                 </div>
               </div>
             ))}
-              {section.name!=='כללי'&&<button type="button" onClick={()=>addStep(section.items[section.items.length-1].id)} className="text-xs text-[#806A47] px-2 py-2">+ הוסף שלב לקבוצה</button>}
+              {section.name!=='כללי'&&<button type="button" onClick={()=>addStep(section.items[section.items.length-1].id)} className="text-xs text-[#806A47] px-2 py-2">{loc("+ הוסף שלב לקבוצה","+ Agregar paso al grupo")}</button>}
             </div>)}
           </div>
         </section>
 
         <section className="space-y-4"><label>{t.notes}</label><textarea className="w-full bg-[#F5F5F0] p-4" value={content.notes || ""} onChange={e => setContent({...content, notes:e.target.value})}/><label>{t.oven}</label><textarea className="w-full bg-[#F5F5F0] p-4" value={content.ovenInstructions || ""} onChange={e => setContent({...content, ovenInstructions:e.target.value})}/></section>
+        <div className="bg-[#f2f5ed] border border-[#bdc8aa] p-4 text-sm space-y-2"><strong>{loc('מתכון דו־לשוני אחד','Una sola receta bilingüe')}</strong><p>{loc('התמונה, הכמויות ומזהה המתכון משותפים לשתי השפות.','Las fotos, las cantidades y la identidad de la receta se comparten entre ambos idiomas.')}</p>{initialRecipe?.es&&initialRecipe.he&&<label className="flex gap-2 items-center"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/>{loc('עדכון אוטומטי של השפה השנייה בעת שמירה','Actualizar automáticamente la versión en el otro idioma al guardar')}</label>}<p className="text-xs">{loc('אפשר לתקן את נוסח התרגום בלי לשנות את המקור.','Podés ajustar la traducción sin modificar el original.')}</p></div>
         <div className="flex flex-col sm:flex-row gap-4 pt-12 border-t border-[#1C1C1C]/5">
-          <button disabled={saving} onClick={async()=>{
+          <button disabled={saving||!languageReady||translating} onClick={async()=>{
             if(saving)return;
-            if(content.instructions.some(step=>!step.text.trim())){alert('יש להשלים את הוראות ההכנה או להסיר שלבים ריקים');return}
-            if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||(!isQualitativeUnit(i.unit)&&(!Number.isFinite(i.amount)||i.amount<0)))){alert('יש להשלים שם לכל מצרך ושם מתכון, ולבחור כמות או ״ללא כמות״ / ״לפי הטעם״');return}
+            if(content.instructions.some(step=>!step.text.trim())){alert(loc("יש להשלים את הוראות ההכנה או להסיר שלבים ריקים","Completá los pasos o quitá los renglones vacíos"));return}
+            if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||(!isQualitativeUnit(i.unit)&&(!Number.isFinite(i.amount)||i.amount<0)))){alert(loc("יש להשלים שם לכל מצרך ושם מתכון, ולבחור כמות או ״ללא כמות״ / ״לפי הטעם״","Completá el nombre de la receta y de cada ingrediente; elegí una cantidad, Sin cantidad o A gusto"));return}
 
             setSaving(true);
-            try{await onSave({he:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},image,categoryId:categoryId||'',...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
+            try{await onSave({[language]:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},originalLanguage:language,keepOtherLanguage:!autoSync,image,categoryId:categoryId||'',...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
           }} className="flex-1 bg-[#1C1C1C] text-white font-bold py-5 text-xs uppercase tracking-[0.4em] hover:bg-[#8B7355] shadow-2xl transition-all">
-            {saving?'שומר מתכון…':t.save}
+            {saving?loc('שומר מתכון…','Guardando receta…'):t.save}
           </button>
           <button onClick={onCancel} className="px-10 py-5 text-[#1C1C1C]/40 font-bold text-[10px] uppercase tracking-widest hover:text-[#1C1C1C] transition-all">
             {t.cancel}

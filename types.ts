@@ -1,6 +1,7 @@
 
 export enum Language {
-  HE = 'he'
+  HE = 'he',
+  ES = 'es'
 }
 
 export type Unit = 'gram' | 'kg' | 'tsp' | 'tbsp' | 'cup' | 'pinch' | 'drizzle' | 'drops' | 'units' | 'ml' | 'liters' | 'none' | 'toTaste';
@@ -38,6 +39,8 @@ export interface RecipeContent {
 
 export interface Recipe {
   originalLanguage?: 'he'|'es';
+  translationPending?: 'he'|'es'|null;
+  translationUpdatedAt?: number;
   sourceUrl?: string;
   id: string;
   image?: string;

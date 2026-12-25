@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
-import { Recipe, Language, Category } from './types';
+import { Recipe, Language, Category, RecipeContent } from './types';
 import { UI_STRINGS, DEFAULT_CATEGORIES, categoryLabel } from './constants';
 import { printCookbook } from './services/printCookbook';
 const WeeklyPlanner = lazy(() => import('./components/WeeklyPlanner'));
@@ -14,7 +14,10 @@ import type { PhotoEntry } from './services/photoArchive';
 const CategoryManager = lazy(() => import('./components/CategoryManager'));
 import ScrollToTop from './components/ScrollToTop';
 import { compactRecipeImage, checkRecipeDocumentSize } from './services/recipeImage';
-import { importRecipeFromUrl } from './services/geminiService';
+import { importRecipeFromUrl, translateRecipeContent, translateCategoryName } from './services/geminiService';
+import { recipeContent, hasTranslation, direction, languagePreference, locale, normalizeSearch, selectText } from './services/localization';
+import { canonicalSource, translationText, syncSharedStructure, mergeTranslation } from './services/translationCore';
+import LanguageFlags from './components/LanguageFlags';
 import { db, auth } from './firebase';
 import { GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 
@@ -34,7 +37,8 @@ type SortOption = 'newest' | 'oldest' | 'alphabetical';
 
 const PAGE_SIZE=24;
 const RecipeCard = React.memo(({ recipe, language, onOpen, categories, priority }: { recipe: Recipe, language: Language, onOpen: (r:Recipe) => void, categories: Category[], priority: boolean }) => {
-  const content = recipe.he;
+  const content = recipeContent(recipe,language);
+  const loc=(he:string,es:string)=>selectText(language,he,es);
   const category = categories.find(c => c.id === recipe.categoryId);
   const catLabel = categoryLabel(category,language);
 
@@ -52,15 +56,16 @@ const RecipeCard = React.memo(({ recipe, language, onOpen, categories, priority 
             alt={content?.title} 
           />
         ) : (
-          <div className="w-full h-full bg-[#F5F5F0] flex items-center justify-center text-[#1C1C1C]/10 uppercase text-[10px] tracking-[0.5em]">{"ללא תמונה"}</div>
+          <div className="w-full h-full bg-[#F5F5F0] flex items-center justify-center text-[#1C1C1C]/10 uppercase text-[10px] tracking-[0.5em]">{loc('ללא תמונה','Sin imagen')}</div>
         )}
         <div className="absolute inset-0 bg-[#1C1C1C]/0 group-hover:bg-[#1C1C1C]/5 transition-colors duration-700"></div>
       </div>
       <div className="card-caption text-center space-y-3">
         <p className="text-[9px] uppercase tracking-[0.4em] text-[#8B7355] font-bold">{catLabel}</p>
         <h3 className="serif text-3xl text-[#1C1C1C] group-hover:italic transition-all">
-          {content?.title || 'ללא שם'}
+          {content?.title || loc('ללא שם','Sin nombre')}
         </h3>
+        {!hasTranslation(recipe,language)&&<small className="text-[10px] text-[#806A47]">{loc('תרגום בהמתנה','Traducción pendiente')}</small>}
         <div className="w-8 h-[1px] bg-[#1C1C1C]/10 mx-auto mt-4 group-hover:w-20 transition-all"></div>
       </div>
     </div>
@@ -81,14 +86,14 @@ const App: React.FC = () => {
   }), []);
   const login = async () => {
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-    catch { alert('לא ניתן להתחבר עם Google. בדקי את הגדרות ההתחברות ונסי שוב.'); }
+    catch { alert(selectText(language,'לא ניתן להתחבר עם Google. בדקי את הגדרות ההתחברות ונסי שוב.','No se pudo ingresar con Google. Revisá la configuración e intentá de nuevo.')); }
   };
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const language=Language.HE;
-
-  useEffect(()=>{document.documentElement.lang='he';document.documentElement.dir='rtl';try{localStorage.removeItem('sabor-language')}catch{}},[]);
-  const printEdition=(items:Recipe[],book=true)=>printCookbook(items.filter(r=>!r.deletedAt),categories,book);
+  const [language,setLanguage]=useState<Language>(languagePreference);
+  const loc=(he:string,es:string)=>selectText(language,he,es);
+  useEffect(()=>{document.documentElement.lang=locale(language);document.documentElement.dir=direction(language);try{localStorage.setItem('sabor-language',language)}catch{}},[language]);
+  const printEdition=(items:Recipe[],book=true)=>{const active=items.filter(r=>!r.deletedAt);if(active.some(r=>!hasTranslation(r,language))){alert(loc('חלק מהמתכונים עדיין ממתינים לתרגום בשפה זו. יש להשלים תרגום לפני הדפסת הספר המלא.','Todavía faltan traducir algunas recetas. Completá las traducciones antes de imprimir el libro completo.'));return}printCookbook(active,categories,book,1,{language})};
   const [showForm, setShowForm] = useState(false);
   const readRecipeId = () => { const hash=window.location.hash; if(!hash.startsWith('#recipe/'))return null; try{return decodeURIComponent(hash.slice(8))||null}catch{return null} };
   const [selectedRecipeId,setSelectedRecipeId]=useState<string|null>(readRecipeId);
@@ -110,7 +115,7 @@ const App: React.FC = () => {
   const [mobileMenu,setMobileMenu]=useState(false);
   const [installEvent,setInstallEvent]=useState<any>(null);
   useEffect(()=>{const onPrompt=(e:Event)=>{e.preventDefault();setInstallEvent(e)};const installed=()=>setInstallEvent(null);window.addEventListener('beforeinstallprompt',onPrompt);window.addEventListener('appinstalled',installed);return()=>{window.removeEventListener('beforeinstallprompt',onPrompt);window.removeEventListener('appinstalled',installed)}},[]);
-  const installApp=async()=>{if(installEvent){await installEvent.prompt();setInstallEvent(null)}else alert('ב-Chrome באנדרואיד: לחצי על ⋮ ובחרי הוספה למסך הבית או התקנת אפליקציה. אם האפשרות אינה מופיעה, פתחי את האתר בדפדפן Chrome.')};
+  const installApp=async()=>{if(installEvent){await installEvent.prompt();setInstallEvent(null)}else alert(loc('ב-Chrome באנדרואיד: לחצי על ⋮ ובחרי הוספה למסך הבית או התקנת אפליקציה. אם האפשרות אינה מופיעה, פתחי את האתר בדפדפן Chrome.','En Chrome para Android, tocá ⋮ y elegí Agregar a la pantalla de inicio o Instalar aplicación.'))};
   type UtilityPage = 'shopping' | 'weekly' | 'photos' | null;
   const readUtilityPage = (): UtilityPage => window.location.hash === '#bulk-photos' ? 'photos' : window.location.hash === '#shopping-list' ? 'shopping' : window.location.hash === '#weekly-menu' ? (WEEKLY_PLANNER_ENABLED ? 'weekly' : 'shopping') : null;
   const [utilityPage,setUtilityPage]=useState<UtilityPage>(readUtilityPage);
@@ -222,25 +227,72 @@ const App: React.FC = () => {
     },{maxAttempts:1});
   },[canEdit,recipesConfirmed,recipesError]);
 
-  const handleSaveRecipe = useCallback(async (recipeData: Partial<Recipe>) => {
+  const handleSaveRecipe = useCallback(async (recipeData: Partial<Recipe> & {keepOtherLanguage?:boolean}) => {
     if(!canEdit)return false;
     try{
-      if(!recipeData.he)throw Error('Missing recipe');
-      const {es,originalLanguage,...hebrewData}=recipeData;
-      if(typeof hebrewData.image==='string')hebrewData.image=await compactRecipeImage(hebrewData.image);
-      checkRecipeDocumentSize(editingRecipe?{...editingRecipe,...hebrewData}:hebrewData);
-      if(editingRecipe){await setDoc(doc(db,'recipes',editingRecipe.id),hebrewData,{merge:true});setEditingRecipe(null)}
-      else await addDoc(collection(db,'recipes'),{...hebrewData,createdAt:Date.now()});
-      setShowForm(false);setDraft(null);return true;
-    }catch(e){console.error('Recipe save failed',e);alert((e instanceof Error&&/תמונה|גדול מדי/.test(e.message)?e.message:'שמירת המתכון נכשלה.')+' המתכון נשאר בטופס; אפשר לנסות שוב.');return false}
-  },[editingRecipe,canEdit]);
+      const sourceLanguage=recipeData.originalLanguage==='es'?Language.ES:Language.HE;
+      const target=sourceLanguage===Language.HE?Language.ES:Language.HE;
+      const source=recipeData[sourceLanguage];if(!source)throw Error('Missing recipe');
+      const {originalLanguage,translationPending,keepOtherLanguage,...data}=recipeData;
+      const saveData:Partial<Recipe>={...data,originalLanguage:sourceLanguage};
+      const existingSource=editingRecipe?.[sourceLanguage];const existingTarget=editingRecipe?.[target];
+      let translated:RecipeContent|undefined;let pending=false;
+      if(keepOtherLanguage&&existingTarget&&editingRecipe?.translationPending!==target)translated=syncSharedStructure(source,existingTarget) as RecipeContent||undefined;
+      if(!translated&&existingSource&&existingTarget&&editingRecipe?.translationPending!==target&&canonicalSource(existingSource)===canonicalSource(source))translated=existingTarget;
+      else if(!translated&&existingSource&&existingTarget&&editingRecipe?.translationPending!==target&&JSON.stringify(translationText(existingSource))===JSON.stringify(translationText(source)))translated=syncSharedStructure(source,existingTarget) as RecipeContent||undefined;
+      try{if(!translated)translated=await translateRecipeContent(source,target);}catch(e){console.warn('Translation pending',e);pending=true;}
+      if(translated){saveData[target]=translated;saveData.translationPending=null;saveData.translationUpdatedAt=Date.now();}
+      else {saveData.translationPending=target; if(target===Language.HE&&!editingRecipe?.he)saveData.he=source;}
+      if(typeof saveData.image==='string')saveData.image=await compactRecipeImage(saveData.image);
+      if(!canEdit||!auth.currentUser)throw Error('Editor not active');
+      if(editingRecipe){
+        await runTransaction(db,async transaction=>{const ref=doc(db,'recipes',editingRecipe.id);const snap=await transaction.get(ref);if(!snap.exists()||snap.data().deletedAt)throw Error('Recipe unavailable');const latest=snap.data() as Recipe;for(const l of [Language.HE,Language.ES])if((latest[l]?canonicalSource(latest[l]!):null)!==(editingRecipe[l]?canonicalSource(editingRecipe[l]!):null))throw Error('Recipe changed in another session');if(saveData.image===editingRecipe.image)delete saveData.image;checkRecipeDocumentSize({...latest,...saveData});transaction.update(ref,saveData as any)},{maxAttempts:1});setEditingRecipe(null);
+      }else{checkRecipeDocumentSize(saveData);await addDoc(collection(db,'recipes'),{...saveData,createdAt:Date.now()});}
+      setShowForm(false);setDraft(null);setSearchQuery('');setSelectedCategoryId('all');if(pending)alert(loc('המתכון נשמר. התרגום לשפה השנייה ממתין להשלמה; המקור לא השתנה.','La receta se guardó. La traducción al otro idioma está pendiente; el original se conservó.'));return true;
+    }catch(e){console.error('Recipe save failed',e);alert(loc((e instanceof Error&&/תמונה|גדול מדי/.test(e.message)?e.message:'שמירת המתכון נכשלה.')+' המתכון נשאר בטופס; אפשר לנסות שוב.','No se pudo guardar la receta. Los datos siguen en el formulario; intentá de nuevo.'));return false}
+  },[editingRecipe,canEdit,language]);
 
+  const [showTranslations,setShowTranslations]=useState(false);
+  const [translationRunning,setTranslationRunning]=useState(false);
+  const [translationNotice,setTranslationNotice]=useState('');
+  const [manualTranslation,setManualTranslation]=useState('');
+  const [showManualTranslation,setShowManualTranslation]=useState(false);
+  const pendingTranslations=recipes.filter(r=>!r.deletedAt&&(!hasTranslation(r,Language.HE)||!hasTranslation(r,Language.ES)));
+  const translatePending=async()=>{
+    if(!canEdit||!recipesConfirmed||recipesError||translationRunning||!auth.currentUser)return;
+    setTranslationRunning(true);setTranslationNotice('');const uid=auth.currentUser.uid;let done=0;
+    try{
+      for(const r of pendingTranslations.slice(0,5)){
+        if(auth.currentUser?.uid!==uid)throw Error('Editor session changed');
+        const sourceLanguage=r.originalLanguage==='es'?Language.ES:Language.HE;
+        const target=sourceLanguage===Language.HE?Language.ES:Language.HE;const source=r[sourceLanguage];if(!source)throw Error('Missing source');
+        const content=await translateRecipeContent(source,target);
+        if(auth.currentUser?.uid!==uid)throw Error('Editor session changed');
+        const result=await runTransaction(db,async transaction=>{const ref=doc(db,'recipes',r.id);const snap=await transaction.get(ref);if(!snap.exists()||snap.data().deletedAt)return false;const latest=snap.data() as Recipe;if(hasTranslation(latest,target)||!latest[sourceLanguage]||canonicalSource(latest[sourceLanguage]!)!==canonicalSource(source))return false;const patch={[target]:content,translationPending:null,translationUpdatedAt:Date.now(),originalLanguage:sourceLanguage};checkRecipeDocumentSize({...latest,...patch});transaction.update(ref,patch);return true;},{maxAttempts:1});
+        if(result)done++;
+        setTranslationNotice(loc(`תורגמו ${done} מתכונים מתוך ${Math.min(pendingTranslations.length,5)}.`,`Se tradujeron ${done} de ${Math.min(pendingTranslations.length,5)} recetas.`));
+      }
+    }catch(e){console.warn('Translation batch stopped',e);setTranslationNotice(loc(`התרגום נעצר אחרי ${done} מתכונים. המקורות נשמרו. ${e instanceof Error?e.message:''}`,`La traducción se detuvo después de ${done} recetas. Los originales se conservaron. ${e instanceof Error?e.message:''}`));}
+    finally{setTranslationRunning(false)}
+  };
+  const pasteReviewedTranslations=async()=>{
+    if(!canEdit||!recipesConfirmed||recipesError||translationRunning||!auth.currentUser)return;
+    setTranslationRunning(true);setTranslationNotice('');let done=0;const uid=auth.currentUser.uid;
+    try{if(manualTranslation.length>350000)throw Error(loc('הקובץ הטקסטואלי ארוך מדי','El texto es demasiado largo'));const entries=JSON.parse(manualTranslation);if(!Array.isArray(entries)||!entries.length||entries.length>5||new Set(entries.map(x=>x.recipeId)).size!==entries.length)throw Error(loc('יש להזין עד 5 תרגומים נפרדים','Ingresá hasta 5 traducciones distintas'));
+      // Prevalidate all rows before any write and match them to the source revision.
+      const records=entries.map(x=>{const r=recipes.find(r=>r.id===x.recipeId&&!r.deletedAt);if(!r)throw Error('Recipe not found');const from=r.originalLanguage==='es'?Language.ES:Language.HE,target=from===Language.HE?Language.ES:Language.HE;const source=r[from];if(!source||hasTranslation(r,target)||x.sourceRevision!==canonicalSource(source))throw Error(loc('המקור השתנה או שכבר קיים תרגום','El original cambió o ya tiene traducción'));return {r,from,target,source,translated:mergeTranslation(source,x.translatedText)};});
+      for(const item of records){if(auth.currentUser?.uid!==uid)throw Error('Editor session changed');const result=await runTransaction(db,async transaction=>{const ref=doc(db,'recipes',item.r.id);const snap=await transaction.get(ref);if(!snap.exists()||snap.data().deletedAt)return false;const latest=snap.data() as Recipe;if(hasTranslation(latest,item.target)||!latest[item.from]||canonicalSource(latest[item.from]!)!==canonicalSource(item.source))return false;const patch={[item.target]:item.translated,originalLanguage:item.from,translationPending:null,translationUpdatedAt:Date.now()};checkRecipeDocumentSize({...latest,...patch});transaction.update(ref,patch);return true},{maxAttempts:1});if(result)done++;}
+      setTranslationNotice(loc(`נשמרו ${done} תרגומים.`,`Se guardaron ${done} traducciones.`));setManualTranslation('');
+    }catch(e){setTranslationNotice(loc(`השמירה נעצרה אחרי ${done} תרגומים: `,`La importación se detuvo después de ${done} traducciones: `)+(e instanceof Error?e.message:'Error'))}
+    finally{setTranslationRunning(false)}
+  };
   const handleAddCategory = useCallback(async (cat: Omit<Category, 'id'>) => {
     if (!canEdit) return null;
     try {
       const categoriesCol = collection(db, 'categories');
-      const docRef = await addDoc(categoriesCol, cat);
-      return { ...cat, id: docRef.id } as Category;
+      const full={...cat};try{if(!full.es&&full.he)full.es=await translateCategoryName(full.he,Language.ES);else if(!full.he&&full.es)full.he=await translateCategoryName(full.es,Language.HE)}catch{}if(!full.he)throw Error('Missing Hebrew category');
+      const docRef = await addDoc(categoriesCol, full);
+      return { ...full, id: docRef.id } as Category;
     } catch (e) {
       console.error("Error adding category:", e);
       return null as any;
@@ -259,7 +311,7 @@ const App: React.FC = () => {
 
   const handleDeleteCategory = async (id: string) => {
     if (!canEdit) return;
-    if (window.confirm('האם למחוק קטגוריה זו? מתכונים תחתיה יהפכו לללא קטגוריה.')) {
+    if (window.confirm(loc('האם למחוק קטגוריה זו? מתכונים תחתיה יהפכו לללא קטגוריה.','¿Eliminar la categoría? Las recetas quedarán sin categoría.'))) {
       try {
         await deleteDoc(doc(db, 'categories', id));
       } catch (e) {
@@ -273,16 +325,16 @@ const App: React.FC = () => {
     if (!importUrl.trim() && !importText.trim() && !importFile) return;
     setIsImporting(true);
     try {
-      const scrapedContent = await importRecipeFromUrl(importUrl, Language.HE, importText, importFile || undefined);
+      const scrapedContent = await importRecipeFromUrl(importUrl, language, importText, importFile || undefined);
       if (scrapedContent) {
-        const categoryId = categories.find(c => c.he === scrapedContent.suggestedCategory)?.id || '';
+        const categoryId = categories.find(c => c.he === scrapedContent.suggestedCategory || categoryLabel(c,language)===scrapedContent.suggestedCategory)?.id || '';
         const recipesCol = collection(db, 'recipes');
         const newRecipe = {
           createdAt: Date.now(),
           categoryId,
           sourceUrl: importUrl.trim(),
 
-          [Language.HE]: scrapedContent,
+          [Language.HE]: scrapedContent, ...(language===Language.ES?{es:scrapedContent,originalLanguage:'es' as const}:{originalLanguage:'he' as const}),
 
         };
         setDraft({...newRecipe,id:'draft'}); setEditingRecipe(null); setSelectedRecipe(null); setShowForm(true); setImportFile(null); setFileName('');
@@ -301,7 +353,7 @@ const App: React.FC = () => {
 
   const handleDeleteRecipe = async (id: string) => {
     if (!canEdit) return;
-    if (window.confirm('להעביר את המתכון לסל המחזור?')) {
+    if (window.confirm(loc('להעביר את המתכון לסל המחזור?','¿Mover la receta a la papelera?'))) {
       try {
         await setDoc(doc(db, 'recipes', id), {deletedAt:Date.now()}, {merge:true});
         setSelectedRecipe(null);
@@ -315,9 +367,9 @@ const App: React.FC = () => {
 
   const t = UI_STRINGS[language];
 
-  const searchIndex=useMemo(()=>new Map(recipes.map(r=>[r.id,{title:(r.he?.title||'').toLowerCase(),ingredients:(r.he?.ingredients||[]).map(i=>(i.name||'').toLowerCase())}])),[recipes]);
+  const searchIndex=useMemo(()=>new Map(recipes.map(r=>{const c=recipeContent(r,language);return [r.id,{title:normalizeSearch(c.title||''),ingredients:(c.ingredients||[]).map(i=>normalizeSearch(i.name||''))}]})),[recipes,language]);
   const processedRecipes = useMemo(() => {
-    const query = debouncedQuery.trim().toLowerCase();
+    const query = normalizeSearch(debouncedQuery.trim());
     const terms = query.split(/\s+/).filter(t => t.length > 0);
 
     let filtered = recipes.filter(recipe => {
@@ -336,13 +388,13 @@ const App: React.FC = () => {
       if (sortOption === 'newest') return b.createdAt - a.createdAt;
       if (sortOption === 'oldest') return a.createdAt - b.createdAt;
       if (sortOption === 'alphabetical') {
-        const titleA = (a[Language.HE]?.title || '').toLowerCase();
-        const titleB = (b[Language.HE]?.title || '').toLowerCase();
-        return titleA.localeCompare(titleB);
+        const titleA = recipeContent(a,language).title;
+        const titleB = recipeContent(b,language).title;
+        return titleA.localeCompare(titleB,locale(language));
       }
       return 0;
     });
-  }, [recipes, searchIndex, debouncedQuery, searchInTitle, searchInIngredients, sortOption, selectedCategoryId]);
+  }, [recipes, searchIndex, debouncedQuery, searchInTitle, searchInIngredients, sortOption, selectedCategoryId,language]);
 
   // Render the full searchable library progressively instead of mounting every
   // full-resolution image and card on the phone at once.
@@ -358,17 +410,17 @@ const App: React.FC = () => {
   },[galleryActive,visibleCount,processedRecipes.length]);
 
   if(utilityPage==='photos'){
-    if(!canEdit)return <main dir="rtl" className="max-w-xl mx-auto p-7 text-center">
-      <h1 className="serif text-3xl">העלאה מרוכזת של תמונות</h1>
-      <p className="my-5">האפשרות זמינה רק לאחר כניסה לחשבון עם הרשאת עריכה.</p>
-      {!user&&<button className="bg-[#333A31] text-white px-5 py-3" onClick={login}>כניסה עם Google לעריכה</button>}
-      <button className="block underline mx-auto mt-5" onClick={goBook}>חזרה לספר המתכונים</button>
+    if(!canEdit)return <main dir={direction(language)} className="max-w-xl mx-auto p-7 text-center">
+      <h1 className="serif text-3xl">{loc("העלאה מרוכזת של תמונות","Carga de fotos en lote")}</h1>
+      <p className="my-5">{loc("האפשרות זמינה רק לאחר כניסה לחשבון עם הרשאת עריכה.","Esta opción está disponible al ingresar con permiso de edición.")}</p>
+      {!user&&<button className="bg-[#333A31] text-white px-5 py-3" onClick={login}>{loc("כניסה עם Google לעריכה","Ingresar con Google para editar")}</button>}
+      <button className="block underline mx-auto mt-5" onClick={goBook}>{loc("חזרה לספר המתכונים","Volver al recetario")}</button>
     </main>;
-    return <Suspense fallback={<main className="text-center py-20" role="status">טוען…</main>}><BulkPhotoUpload recipes={recipes} ready={recipesConfirmed} loadError={recipesError} onClose={goBook} onSave={handleBulkPhoto}/></Suspense>;
+    return <Suspense fallback={<main className="text-center py-20" role="status">{loc("טוען…","Cargando…")}</main>}><BulkPhotoUpload language={language} recipes={recipes} ready={recipesConfirmed} loadError={recipesError} onClose={goBook} onSave={handleBulkPhoto}/></Suspense>;
   }
 
   return (
-    <div className="mobile-main min-h-screen pb-32 px-3 md:px-12 transition-colors duration-700 font-heebo" dir="rtl">
+    <div className="mobile-main min-h-screen pb-32 px-3 md:px-12 transition-colors duration-700 font-heebo" dir={direction(language)}>
       <header className="glass-header site-header py-6 mb-8">
         <div className="header-layout max-w-7xl mx-auto flex flex-col items-center gap-4">
           <div className="flex flex-col items-center">
@@ -378,20 +430,21 @@ const App: React.FC = () => {
             >
               SABOR & MASORET
             </h1>
-            <span className="text-[10px] tracking-[0.3em] uppercase text-[#8B7355] mt-1 font-semibold">L'Art de la Cuisine</span>
+            <span className="text-[10px] tracking-[0.3em] uppercase text-[#8B7355] mt-1 font-semibold" dir="ltr">L'Art de la Cuisine</span>
           </div>
           
+          <LanguageFlags language={language} onChange={l=>{setLanguage(l);const url=new URL(window.location.href);url.searchParams.set('lang',l);window.history.replaceState(null,'',url.href);setSearchQuery('')}} disabled={showForm||!!editingRecipe}/>
           {!showPlanner && <div className="search-area max-w-2xl w-full">
             <div className="relative group">
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={"חפש מתכון..."}
-                className="w-full bg-white border border-[#D7C8A9] rounded-md py-3 pr-4 pl-14 outline-none focus:border-[#8B7355] transition-all text-sm tracking-wide"
+                placeholder={loc("חפש מתכון...","Buscá una receta…")}
+                className="w-full bg-white border border-[#D7C8A9] rounded-md py-3 ps-4 pe-14 outline-none focus:border-[#8B7355] transition-all text-sm tracking-wide"
               />
-              <div className="absolute top-1/2 -translate-y-1/2 flex items-center gap-4 left-2">
-                <button aria-label={"אפשרויות חיפוש ומיון"} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className={`p-1.5 transition-colors ${showFilters ? 'text-[#8B7355]' : 'text-[#1C1C1C]/30 hover:text-[#1C1C1C]'}`}>
+              <div className="absolute top-1/2 -translate-y-1/2 flex items-center gap-4 end-2">
+                <button aria-label={loc("אפשרויות חיפוש ומיון","Opciones de búsqueda y orden")} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} className={`p-1.5 transition-colors ${showFilters ? 'text-[#8B7355]' : 'text-[#1C1C1C]/30 hover:text-[#1C1C1C]'}`}>
                   <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 6h18M6 12h12m-9 6h6" strokeLinecap="round"/></svg>
                 </button>
               </div>
@@ -400,7 +453,7 @@ const App: React.FC = () => {
               <div className="mt-3 w-full bg-white premium-border p-4 rounded-md">
                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-[11px] uppercase tracking-[0.1em] font-bold text-[#1C1C1C]/60">
                   <div className="space-y-4">
-                    <p className="text-[#8B7355] border-b border-[#8B7355]/10 pb-2">{"אפשרויות"}</p>
+                    <p className="text-[#8B7355] border-b border-[#8B7355]/10 pb-2">{loc("אפשרויות","Opciones")}</p>
                     <div className="flex gap-6">
                       <label className="flex items-center gap-3 cursor-pointer hover:text-[#1C1C1C]">
                         <input type="checkbox" checked={searchInTitle} onChange={() => setSearchInTitle(!searchInTitle)} className="accent-[#1C1C1C]" />
@@ -413,11 +466,11 @@ const App: React.FC = () => {
                     </div>
                   </div>
                   <div className="space-y-4">
-                    <p className="text-[#8B7355] border-b border-[#8B7355]/10 pb-2">{"מיון"}</p>
+                    <p className="text-[#8B7355] border-b border-[#8B7355]/10 pb-2">{loc("מיון","Ordenar")}</p>
                     <select value={sortOption} onChange={(e) => setSortOption(e.target.value as SortOption)} className="bg-transparent border-none outline-none cursor-pointer hover:text-[#1C1C1C] w-full">
-                      <option value="newest">{"חדש ביותר"}</option>
-                      <option value="oldest">{"ישן ביותר"}</option>
-                      <option value="alphabetical">{"א-ת"}</option>
+                      <option value="newest">{loc("חדש ביותר","Más recientes")}</option>
+                      <option value="oldest">{loc("ישן ביותר","Más antiguas")}</option>
+                      <option value="alphabetical">{loc("א-ת","A-Z")}</option>
                     </select>
                   </div>
                 </div>
@@ -426,12 +479,12 @@ const App: React.FC = () => {
           </div>}
 
           <div className="desktop-actions flex flex-wrap justify-center items-center gap-2">
-            {user ? <button onClick={() => signOut(auth).catch(() => alert("ההתנתקות נכשלה"))} className="border px-3 py-2 text-xs">{"התנתקות"} · {canEdit ? "עריכה" : "צפייה בלבד"}</button> : <button onClick={login} className="border px-3 py-2 text-xs">{"כניסה עם Google לעריכה"}</button>}
-            <button onClick={goBook} className={!showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{"ספר המתכונים"}</button><button onClick={goShopping} className={utilityPage==='shopping'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border border-[#A68C58] px-4 py-2 text-sm"}>רשימת קניות</button>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner} className={utilityPage==='weekly'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>תפריט שבועי</button>}
-            {canEdit && <><button onClick={goBulkPhotos} className="border border-[#8B7355] px-3 py-2 text-xs">העלאה מרוכזת של תמונות</button><button onClick={()=>{goBook();setShowTrash(v=>!v)}} className="border px-3 py-2 text-xs">{"סל מחזור"}</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}} className="border px-3 py-2 text-xs">{"גיבוי"}</button></>}
-            {!canEdit && <span className="text-xs text-[#8B7355]">{"צפייה בלבד"}</span>}
-            <button disabled={!recipes.length} onClick={() => printEdition(recipes)} className="border border-[#8B7355] px-3 py-2 text-xs">{"הדפסת כל הספר / PDF"}</button>
-            {selectedRecipe && <button onClick={() => printEdition([selectedRecipe],false)} className="border border-[#8B7355] px-3 py-2 text-xs">{"הדפסת מתכון"}</button>}
+            {user ? <button onClick={() => signOut(auth).catch(() => alert(loc("ההתנתקות נכשלה","No se pudo cerrar sesión")))} className="border px-3 py-2 text-xs">{loc("התנתקות","Cerrar sesión")} · {canEdit?loc("עריכה","Edición"):loc("צפייה בלבד","Solo lectura")}</button> : <button onClick={login} className="border px-3 py-2 text-xs">{loc("כניסה עם Google לעריכה","Ingresar con Google para editar")}</button>}
+            <button onClick={goBook} className={!showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{loc("ספר המתכונים","Recetario")}</button><button onClick={goShopping} className={utilityPage==='shopping'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border border-[#A68C58] px-4 py-2 text-sm"}>{loc("רשימת קניות","Lista de compras")}</button>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner} className={utilityPage==='weekly'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{loc("תפריט שבועי","Menú semanal")}</button>}
+            {canEdit && <><button onClick={()=>{goBook();setShowTranslations(v=>!v)}} className="border border-[#8B7355] px-3 py-2 text-xs">{loc("תרגום מתכונים","Traducir recetas")}</button><button onClick={goBulkPhotos} className="border border-[#8B7355] px-3 py-2 text-xs">{loc("העלאה מרוכזת של תמונות","Carga de fotos en lote")}</button><button onClick={()=>{goBook();setShowTrash(v=>!v)}} className="border px-3 py-2 text-xs">{loc("סל מחזור","Papelera")}</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}} className="border px-3 py-2 text-xs">{loc("גיבוי","Copia de seguridad")}</button></>}
+            {!canEdit && <span className="text-xs text-[#8B7355]">{loc("צפייה בלבד","Solo lectura")}</span>}
+            <button disabled={!recipes.length} onClick={() => printEdition(recipes)} className="border border-[#8B7355] px-3 py-2 text-xs">{loc("הדפסת כל הספר / PDF","Imprimir libro completo / PDF")}</button>
+            {selectedRecipe && <button onClick={() => printEdition([selectedRecipe],false)} className="border border-[#8B7355] px-3 py-2 text-xs">{loc("הדפסת מתכון","Imprimir receta")}</button>}
             {canEdit && <><button 
               onClick={() => {goBook();setShowImportBar(!showImportBar)}} 
               className={`p-2 transition-colors ${showImportBar ? 'text-[#8B7355]' : 'text-[#1C1C1C]/40 hover:text-[#1C1C1C]'}`}
@@ -449,9 +502,11 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <Suspense fallback={<main className="max-w-7xl mx-auto text-center py-24 text-[#806A47]" role="status">טוען…</main>}>
+      <Suspense fallback={<main className="max-w-7xl mx-auto text-center py-24 text-[#806A47]" role="status">{loc("טוען…","Cargando…")}</main>}>
       {showPlanner ? <main className="max-w-7xl mx-auto">{WEEKLY_PLANNER_ENABLED&&utilityPage==='weekly'?<WeeklyPlanner recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} onClose={goBook}/>:<ShoppingList recipes={recipes.filter(r=>!r.deletedAt)} categories={categories} loaded={recipesLoaded} onClose={goBook} language={language}/>}</main> : <>
-      {canEdit && showTrash && <section className="max-w-5xl mx-auto border p-5 mb-6 bg-white"><h2 className="serif text-2xl">{"סל מחזור"}</h2>{recipes.filter(r=>r.deletedAt).length===0&&<p>{"אין מתכונים בסל"}</p>}{recipes.filter(r=>r.deletedAt).map(r=><div key={r.id} className="flex justify-between border-b p-3"><span>{r.he.title}</span><button className="underline" onClick={async()=>{try{await setDoc(doc(db,'recipes',r.id),{deletedAt:null},{merge:true})}catch{alert('השחזור נכשל')}}}>{"שחזור"}</button></div>)}</section>}
+      {canEdit&&showTranslations&&<section className="max-w-3xl mx-auto bg-white border border-[#D7C8A9] p-5 mb-6"><div className="flex justify-between items-center gap-2"><h2 className="serif text-2xl">{loc('תרגום המתכונים','Traducción de recetas')}</h2><button type="button" className="p-2" onClick={()=>setShowTranslations(false)} aria-label={loc('סגירה','Cerrar')}>✕</button></div><p className="text-sm my-3">{loc(`${pendingTranslations.length} מתכונים ממתינים לתרגום. התרגום נשמר באותו מתכון, בלי לשנות את המקור או התמונות.`,`${pendingTranslations.length} recetas pendientes. La traducción se guarda en la misma receta sin modificar el original ni las imágenes.`)}</p><button type="button" disabled={!pendingTranslations.length||!recipesConfirmed||translationRunning||!!recipesError} onClick={translatePending} className="bg-[#333A31] text-white px-4 py-3 disabled:opacity-40">{translationRunning?t.translateLoading:loc('תרגם עד 5 מתכונים','Traducir hasta 5 recetas')}</button><button type="button" className="block text-xs underline mt-3" onClick={()=>setShowManualTranslation(v=>!v)}>{loc('הדבקת תרגום בדוק','Pegar traducción revisada')}</button>{showManualTranslation&&<div className="mt-3 space-y-2"><p className="text-xs">{loc('הדביקי נתוני תרגום מובנים (עד 5 מתכונים), כולל מזהה המתכון וגרסת המקור. רק מתכונים שטרם תורגמו יעודכנו.','Pegá datos de hasta 5 traducciones con identificador y versión original. Solo se actualizarán recetas sin traducción.')}</p><textarea aria-label={loc('נתוני תרגום','Datos de traducción')} value={manualTranslation} onChange={e=>setManualTranslation(e.target.value)} className="block w-full border p-2 min-h-[100px]" dir="ltr"/><button type="button" disabled={translationRunning||!manualTranslation.trim()||!recipesConfirmed||!!recipesError} onClick={pasteReviewedTranslations} className="border px-3 py-2">{loc('שמירת תרגומים בדוקים','Guardar traducciones revisadas')}</button></div>}<p role="status" className="text-sm mt-3">{translationNotice}</p></section>}
+      {language===Language.ES&&pendingTranslations.length>0&&!canEdit&&<div role="status" className="max-w-3xl mx-auto text-center text-xs text-[#806A47] mb-5">{pendingTranslations.length} recetas todavía están pendientes de traducción.</div>}
+      {canEdit && showTrash && <section className="max-w-5xl mx-auto border p-5 mb-6 bg-white"><h2 className="serif text-2xl">{loc("סל מחזור","Papelera")}</h2>{recipes.filter(r=>r.deletedAt).length===0&&<p>{loc("אין מתכונים בסל","No hay recetas en la papelera")}</p>}{recipes.filter(r=>r.deletedAt).map(r=><div key={r.id} className="flex justify-between border-b p-3"><span>{recipeContent(r,language).title}</span><button className="underline" onClick={async()=>{try{await setDoc(doc(db,'recipes',r.id),{deletedAt:null},{merge:true})}catch{alert(loc("השחזור נכשל","No se pudo restaurar"))}}}>{loc("שחזור","Restaurar")}</button></div>)}</section>}
       {canEdit && showImportBar && (
         <div className="max-w-7xl mx-auto mb-12 animate-in slide-in-from-top-4 duration-500">
           <div className="bg-white premium-border p-6 flex flex-col md:flex-row gap-4 items-center shadow-xl">
@@ -459,11 +514,11 @@ const App: React.FC = () => {
               type="text" 
               value={importUrl}
               onChange={(e) => setImportUrl(e.target.value)}
-              placeholder={"קישור לאינסטגרם או לאתר מתכונים"}
+              placeholder={loc("קישור לאינסטגרם או לאתר מתכונים","Enlace a Instagram o a una receta")}
               className="flex-1 w-full bg-[#F5F5F0] border-none py-3 px-4 outline-none text-sm"
             />
-            <textarea value={importText} onChange={e => setImportText(e.target.value)} placeholder={"אם הקישור חסום, הדביקי כאן את תיאור הפוסט או המתכון"} className="w-full bg-[#F5F5F0] p-3 text-sm" />
-            <label className="text-xs">{"צילום או PDF"}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2500000){alert('הקובץ גדול מדי, עד 2.5MB');return;}const reader=new FileReader();reader.onload=()=>{setImportFile({mimeType:file.type,data:String(reader.result).split(',')[1]});setFileName(file.name)};reader.readAsDataURL(file)}} />{fileName&&<button onClick={()=>{setImportFile(null);setFileName('')}}>הסר {fileName}</button>}</label>
+            <textarea value={importText} onChange={e => setImportText(e.target.value)} placeholder={loc("אם הקישור חסום, הדביקי כאן את תיאור הפוסט או המתכון","Si el enlace está bloqueado, pegá el texto de la publicación o de la receta")} className="w-full bg-[#F5F5F0] p-3 text-sm" />
+            <label className="text-xs">{loc("צילום או PDF","Foto o PDF")}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>2500000){alert('הקובץ גדול מדי, עד 2.5MB');return;}const reader=new FileReader();reader.onload=()=>{setImportFile({mimeType:file.type,data:String(reader.result).split(',')[1]});setFileName(file.name)};reader.readAsDataURL(file)}} />{fileName&&<button onClick={()=>{setImportFile(null);setFileName('')}}>{loc("הסר","Quitar")} {fileName}</button>}</label>
             <button 
               onClick={handleUrlImport}
               disabled={isImporting || (!importUrl.trim() && !importText.trim() && !importFile)}
@@ -532,26 +587,26 @@ const App: React.FC = () => {
             onAddCategory={handleAddCategory}
           />
         ) : selectedRecipeId && !selectedRecipe ? (
-          <div className="text-center py-24 text-[#806A47]" role="status">{recipesLoaded?'המתכון לא נמצא או הוסר.':'טוען את המתכון…'}{recipesLoaded&&<button className="block mx-auto mt-4 underline" onClick={()=>setSelectedRecipe(null)}>חזרה לספר המתכונים</button>}</div>
+          <div className="text-center py-24 text-[#806A47]" role="status">{recipesLoaded?loc('המתכון לא נמצא או הוסר.','No se encontró la receta o fue eliminada.'):loc('טוען את המתכון…','Cargando receta…')}{recipesLoaded&&<button className="block mx-auto mt-4 underline" onClick={()=>setSelectedRecipe(null)}>{loc("חזרה לספר המתכונים","Volver al recetario")}</button>}</div>
         ) : selectedRecipe ? (
           <div className="animate-in fade-in duration-700">
             <button onClick={() => setSelectedRecipe(null)} className="mb-12 text-[#1C1C1C]/40 hover:text-[#8B7355] text-[10px] uppercase tracking-[0.3em] font-bold flex items-center gap-4 transition-all">
-              <span className="text-lg">←</span> {"חזרה לגלריה"}
+              <span className="text-lg">{language===Language.HE?"←":"←"}</span> {loc("חזרה לגלריה","Volver al recetario")}
             </button>
             <RecipeView 
               recipe={selectedRecipe} 
               canEdit={canEdit}
               language={language} 
-              onUpdate={async (updated) => { if (!canEdit) return; try { const image=await compactRecipeImage(updated.image||'');checkRecipeDocumentSize({...updated,image});await setDoc(doc(db, "recipes", updated.id), {image}, { merge: true }); setSelectedRecipe({...updated,image}); } catch { alert("שמירת התמונה נכשלה"); } }}
+              onUpdate={async (updated) => { if (!canEdit) return; try { const image=await compactRecipeImage(updated.image||'');checkRecipeDocumentSize({...updated,image});await setDoc(doc(db, "recipes", updated.id), {image}, { merge: true }); setSelectedRecipe({...updated,image}); } catch { alert(loc("שמירת התמונה נכשלה","No se pudo guardar la imagen")); } }}
               onEdit={() => { setEditingRecipe(selectedRecipe); }}
               onDelete={() => handleDeleteRecipe(selectedRecipe.id)}
             />
           </div>
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-10 lg:gap-16 animate-in fade-in duration-1000">
-            {recipesError&&<div role="alert" className="col-span-full text-center border border-[#D7C8A9] p-5"><p>{recipesError}</p><button className="underline mt-3" onClick={()=>{setRecipesError('');setReloadRecipes(v=>v+1)}}>נסה שוב</button></div>}
+            {recipesError&&<div role="alert" className="col-span-full text-center border border-[#D7C8A9] p-5"><p>{recipesError}</p><button className="underline mt-3" onClick={()=>{setRecipesError('');setReloadRecipes(v=>v+1)}}>{loc("נסה שוב","Intentá de nuevo")}</button></div>}
             {processedRecipes.length === 0 ? (
-              <div className="col-span-full py-40 text-center text-[#1C1C1C]/20 serif italic text-3xl">{recipesError?"טעינת המתכונים נכשלה":!recipesLoaded?"טוען את המתכונים…":recipes.length?"אין מתכונים התואמים לסינון":"לא נמצאו מתכונים במסד הנתונים"}</div>
+              <div className="col-span-full py-40 text-center text-[#1C1C1C]/20 serif italic text-3xl">{recipesError?loc('טעינת המתכונים נכשלה','No se pudieron cargar las recetas'):!recipesLoaded?loc('טוען את המתכונים…','Cargando recetas…'):recipes.length?loc('אין מתכונים התואמים לסינון','No hay recetas que coincidan con los filtros'):loc('לא נמצאו מתכונים במסד הנתונים','No hay recetas guardadas')}</div>
             ) : (
               processedRecipes.slice(0,visibleCount).map((recipe,index) => (
                 <RecipeCard 
@@ -564,14 +619,14 @@ const App: React.FC = () => {
                 />
               ))
             )}
-            {visibleCount<processedRecipes.length&&<div ref={moreRef} className="col-span-full text-center py-7"><button type="button" onClick={()=>setVisibleCount(n=>Math.min(processedRecipes.length,n+PAGE_SIZE))} className="border border-[#D7C8A9] px-5 py-3 text-sm">הצגת מתכונים נוספים ({Math.min(visibleCount,processedRecipes.length)} מתוך {processedRecipes.length})</button></div>}
+            {visibleCount<processedRecipes.length&&<div ref={moreRef} className="col-span-full text-center py-7"><button type="button" onClick={()=>setVisibleCount(n=>Math.min(processedRecipes.length,n+PAGE_SIZE))} className="border border-[#D7C8A9] px-5 py-3 text-sm">{loc("הצגת מתכונים נוספים","Mostrar más recetas")} ({Math.min(visibleCount,processedRecipes.length)} {loc("מתוך","de")} {processedRecipes.length})</button></div>}
           </div>
         )}
       </main>
       </>}
       </Suspense>
-      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>תפריט שבועי</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={goBulkPhotos}>העלאה מרוכזת של תמונות</button><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
-      <nav className="mobile-nav" aria-label={"ניווט ראשי"}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{"ספר"}</button><button onClick={goShopping} aria-label="רשימת קניות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h7M9 14h7M9 18h7"/></svg>{"קניות"}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{"מתכון חדש"}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{"עוד"}</button></nav>
+      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={loc("תפריט","Menú")}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>{loc("תפריט שבועי","Menú semanal")}</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{loc("התקנה במסך הבית","Instalar en la pantalla de inicio")}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{loc("הדפסת הספר","Imprimir recetario")}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert(loc('ההתנתקות נכשלה','No se pudo cerrar sesión')))}}>{loc("התנתקות","Cerrar sesión")}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{loc("כניסה עם Google לעריכה","Ingresar con Google para editar")}</button>}{canEdit&&<><button onClick={()=>{goBook();setShowTranslations(true)}}>{loc("תרגום מתכונים","Traducir recetas")}</button><button onClick={goBulkPhotos}>{loc("העלאה מרוכזת של תמונות","Carga de fotos en lote")}</button><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{loc("ייבוא מתכון באמצעות AI","Importar receta con IA")}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{loc("ניהול קטגוריות","Administrar categorías")}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{loc("סל מחזור","Papelera")}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{loc("הורדת גיבוי","Descargar copia de seguridad")}</button></>}</div>}
+      <nav className="mobile-nav" aria-label={loc("ניווט ראשי","Navegación principal")}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{loc("ספר","Recetario")}</button><button onClick={goShopping} aria-label={loc("רשימת קניות","Lista de compras")}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h7M9 14h7M9 18h7"/></svg>{loc("קניות","Compras")}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{loc("מתכון חדש","Nueva receta")}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{loc("עוד","Más")}</button></nav>
       <div className="hidden md:block"><ScrollToTop /></div>
     </div>
   );

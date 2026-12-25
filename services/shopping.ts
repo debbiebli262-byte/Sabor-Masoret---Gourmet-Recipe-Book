@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Recipe } from '../types';
+import { Language, type Recipe } from '../types';
+import { hasTranslation } from './localization';
 import { formatIngredientQuantity, isQualitativeUnit } from '../constants';
 import { initialShopping, readLocal } from './planning';
 
@@ -13,11 +14,14 @@ export type Department = typeof DEPARTMENTS[number][0];
 export type GroceryStatus = 'pending' | 'bought' | 'home';
 export type GroceryItem = {
   id: string; name: string; quantity: string; department: Department; status: GroceryStatus;
-  source: 'recipe' | 'manual'; baseQuantity?: string; removed?: boolean;
+  source: 'recipe' | 'manual'; baseQuantity?: string; removed?: boolean; nameEs?:string; quantityEs?:string; baseName?:string;
 };
 export type ShoppingListState = {
   recipeIds: string[]; items: GroceryItem[]; hideDone: boolean; initialized: boolean; legacyChecked: string[];
 };
+export const departmentLabel=(id:Department,label:string,language:Language)=>language===Language.ES?({produce:'Frutas y verduras',dairy:'Lácteos y huevos',meat:'Carnes y pescados',bakery:'Panadería',pantry:'Almacén y legumbres',spices:'Condimentos y salsas',frozen:'Congelados',drinks:'Bebidas',household:'Limpieza y hogar',other:'General'}[id]):label;
+export const groceryName=(item:GroceryItem,language:Language)=>language===Language.ES&&item.nameEs&&(!item.baseName||item.name===item.baseName)?item.nameEs:item.name;
+export const groceryQuantity=(item:GroceryItem,language:Language)=>language===Language.ES&&item.quantityEs!==undefined&&item.quantity===item.baseQuantity?item.quantityEs:item.quantity;
 const rules: [Department, RegExp][] = [
   ['household', /נייר טואלט|נייר סופג|סבון|שמפו|אקונומיקה|מרכך כביסה|שקיות אשפה|ניקוי|מדיח/i],
   ['frozen', /קפוא|גלידה|סורבה/],
@@ -46,15 +50,17 @@ export function loadShopping(): ShoppingListState {
 }
 export function updateRecipeItems(state: ShoppingListState, recipeIds: string[], recipes: Recipe[]): ShoppingListState {
   const byId = new Map(recipes.map(r=>[r.id,r]));
-  const totals = new Map<string,{name:string;unit:string;amount:number;legacy:Set<string>}>();
+  const totals = new Map<string,{name:string;nameEs?:string;unit:string;amount:number;legacy:Set<string>}>();
   for (const id of recipeIds) {
-    for (const ingredient of byId.get(id)?.he?.ingredients || []) {
+    const recipe=byId.get(id);
+    for (const ingredient of recipe?.he?.ingredients || []) {
       if (typeof ingredient.name!=='string' || !ingredient.name.trim() || !Number.isFinite(ingredient.amount) || ingredient.amount<0) continue;
       const name=ingredient.name.trim(), normalized=name.toLowerCase().replace(/\s+/g,' ');
       const unit=ingredient.unit==='kg'?'gram':ingredient.unit==='liters'?'ml':ingredient.unit;
       const amount=ingredient.amount*(ingredient.unit==='kg'||ingredient.unit==='liters'?1000:1);
       const key='recipe:'+normalized+'|'+unit;
-      const entry=totals.get(key)||{name,unit,amount:0,legacy:new Set<string>()};
+      const translated=recipe&&hasTranslation(recipe,Language.ES)?recipe.es?.ingredients.find(i=>i.id===ingredient.id)?.name:undefined;
+      const entry=totals.get(key)||{name,unit,amount:0,legacy:new Set<string>()};if(!entry.nameEs&&translated)entry.nameEs=translated;
       if(!isQualitativeUnit(unit))entry.amount+=amount;
       entry.legacy.add(name.toLowerCase()+'|'+ingredient.unit);
       totals.set(key,entry);
@@ -64,12 +70,12 @@ export function updateRecipeItems(state: ShoppingListState, recipeIds: string[],
   const generated:GroceryItem[]=[];
   for (const [id, entry] of totals) {
     const display=entry.unit==='gram'&&entry.amount>=1000?{amount:entry.amount/1000,unit:'kg'}:entry.unit==='ml'&&entry.amount>=1000?{amount:entry.amount/1000,unit:'liters'}:entry;
-    const quantity=formatIngredientQuantity(display);
+    const quantity=formatIngredientQuantity(display);const quantityEs=formatIngredientQuantity(display,Language.ES);
     const old=previous.get(id);
     if(old) {
       const unchanged=old.baseQuantity===quantity;
-      generated.push({...old,baseQuantity:quantity,quantity:unchanged?old.quantity:quantity,status:unchanged?old.status:'pending'});
-    } else generated.push({id,name:entry.name,quantity,baseQuantity:quantity,department:guessDepartment(entry.name),status:!state.initialized&&[...entry.legacy].every(key=>state.legacyChecked.includes(key))?'bought':'pending',source:'recipe'});
+      generated.push({...old,baseName:entry.name,nameEs:entry.nameEs,quantityEs,baseQuantity:quantity,quantity:unchanged?old.quantity:quantity,status:unchanged?old.status:'pending'});
+    } else generated.push({id,name:entry.name,baseName:entry.name,nameEs:entry.nameEs,quantityEs,quantity,baseQuantity:quantity,department:guessDepartment(entry.name),status:!state.initialized&&[...entry.legacy].every(key=>state.legacyChecked.includes(key))?'bought':'pending',source:'recipe'});
   }
   return {...state,recipeIds,items:[...generated,...state.items.filter(i=>i.source==='manual')],initialized:true,legacyChecked:[]};
 }
