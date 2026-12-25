@@ -63,32 +63,96 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     actual.set(id,firstPage+1);
     const hasPhoto=!!original.querySelector('.hero-photo')&&!doc.body.classList.contains('no-photos');
     const setRunning=(page:HTMLElement)=>{const span=page.querySelector('.running > span');if(span)span.textContent=(span.textContent||'').replace(/\s*\/\s*\d+$/,'')+' / '+displayNo(pageNo());};
-    const placePhoto=(page:HTMLElement)=>{
-      const photo=page.querySelector('.hero-photo'),ingredients=page.querySelector('.recipe-body > .ingredients');
-      if(!photo||!ingredients||!hasPhoto)return;
-      const pair=make('div','recipe-photo-pair');
-      ingredients.before(pair);pair.append(ingredients,photo);
-      page.classList.add('photo-side');
+    const matPhoto=(photo:HTMLElement)=>{
+      const mat=make('div','recipe-photo-mat');photo.before(mat);mat.append(photo);return mat;
     };
-    // Preferred spread: no ingredient or instruction is dropped, and the
-    // first page contains the full photograph and ingredient list together.
-    const preferredSpread=(layout:string,side:boolean)=>{
+    // Option 6: the photograph and ingredients form a single right-hand
+    // column, alongside the preparation instructions on the left.
+    const placePhoto=(page:HTMLElement)=>{
+      const photo=page.querySelector<HTMLElement>('.hero-photo'),ingredients=page.querySelector<HTMLElement>('.recipe-body > .ingredients'),directions=page.querySelector<HTMLElement>('.recipe-body > .directions');
+      if(!photo||!ingredients||!directions||!hasPhoto)return;
+      const right=make('div','recipe-photo-column'),left=make('div','recipe-prep-column');
+      ingredients.before(right);directions.before(left);
+      right.append(matPhoto(photo),ingredients);left.append(directions);
+      const notes=page.querySelector('.notes');if(notes)left.append(notes);
+      page.classList.add('photo-side','approved-recipe');
+    };
+    const columnGroups=(section:HTMLElement,selector:string,cls:string)=>{
+      const list=make('div',cls), cols=[make('div','recipe-print-column'),make('div','recipe-print-column')];
+      list.append(...cols);
+      const groups=Array.from(section.querySelectorAll<HTMLElement>(':scope > '+selector));
+      const rows=groups.flatMap((g,groupIndex)=>Array.from(g.children).filter(el=>el.matches('.ingredient,.step')).map(el=>{
+        const chars=selector==='.step-group'?(paper==='A5'?27:43):(paper==='A5'?22:36);
+        const weight=Math.max(1,Math.ceil((el.textContent||'').length/chars))+0.4;
+        return {el,groupIndex,weight};
+      }));
+      const total=rows.reduce((n,r)=>n+r.weight,0);
+      let split=Math.max(1,Math.ceil(rows.length/2)),best=Infinity,sum=0;
+      // Favor the boundary between sub-recipes when it remains reasonably
+      // balanced, otherwise divide between complete ingredient/step rows.
+      for(let i=1;i<rows.length;i++){
+        sum+=rows[i-1].weight;
+        const inside=rows[i-1].groupIndex===rows[i].groupIndex;
+        const cost=Math.abs(sum-total/2)+(inside?total*.08:0);
+        if(cost<best){best=cost;split=i;}
+      }
+      for(const [index,subset] of [rows.slice(0,split),rows.slice(split)].entries()){
+        let current=-1,container:HTMLElement|null=null;
+        for(const row of subset){
+          if(current!==row.groupIndex){
+            current=row.groupIndex;container=make('div',groups[current].className);
+            const heading=groups[current].querySelector(':scope > h3');if(heading)container.append(clone(heading));
+            cols[index].append(container);
+          }
+          container!.append(row.el);
+        }
+      }
+      groups.forEach(g=>g.remove());
+      section.append(list);return list;
+    };
+    // Option 6B: a full first page dedicated to the photograph and all
+    // ingredients, followed by a separate preparation page. Adjust the front
+    // and back independently so a long list cannot shrink the other page.
+    const preferredSpread=()=>{
+      const tiers=['','layout-compact','layout-dense','layout-tight'];
       const front=addPage(clone(original));
-      if(layout)front.classList.add(...layout.split(' '));
-      front.classList.add(side?'photo-side-long':'photo-stacked');
+      front.classList.add('photo-stacked','approved-recipe');
       front.querySelector('.directions')?.remove();
       front.querySelectorAll('.notes,.credit,.recipe-footer').forEach(el=>el.remove());
-      if(side)placePhoto(front);
+      const frontPhoto=front.querySelector<HTMLElement>('.hero-photo')!;
+      matPhoto(frontPhoto);
+      const ingredients=front.querySelector<HTMLElement>('.ingredients')!;
+      columnGroups(ingredients,'.ingredient-group','recipe-ingredient-columns');
       setRunning(front);
-      if(!fits(front))throw new Error('עמוד מצרכים אינו מספיק');
-      const back=addPage(make('article','recipe sheet'));
-      if(layout)back.classList.add(...layout.split(' '));
+      const applyTier=(p:HTMLElement,tier:string)=>{p.classList.remove('layout-compact','layout-dense','layout-tight');if(tier)p.classList.add(tier);};
+      let frontFits=false;
+      for(const tier of tiers){applyTier(front,tier);if(fits(front)){frontFits=true;break;}}
+      if(!frontFits){
+        for(const height of paper==='A5'?[48,39,30,22,17]:[70,58,45,32,25]){
+          front.style.setProperty('--approved-photo-height',height+'mm');
+          for(const tier of tiers){applyTier(front,tier);if(fits(front)){frontFits=true;break;}}
+          if(frontFits)break;
+        }
+      }
+      if(!frontFits)throw new Error('עמוד מצרכים אינו מספיק');
+      const back=addPage(make('article','recipe sheet approved-recipe recipe-preparation-page'));
       back.append(clone(running));setRunning(back);
-      const h=make('h2','continued-title');h.textContent=title+' · המשך';back.append(h);
+      const head=clone(original.querySelector('.recipe-head')!);
+      const h=head.querySelector('h1')!;h.textContent=title+' · המשך';
+      head.querySelector('.intro')?.remove();back.append(head);
       const body=make('div','recipe-body');back.append(body);
-      body.append(clone(original.querySelector('.directions')!));
+      const directions=clone(original.querySelector('.directions')!);
+      body.append(directions);
+      columnGroups(directions,'.step-group','recipe-step-columns');
       for(const el of Array.from(original.children).filter(el=>el.matches('.notes,.credit,.recipe-footer')))back.append(clone(el));
-      if(!fits(back))throw new Error('עמוד הכנה אינו מספיק');
+      for(const tier of tiers){
+        applyTier(back,tier);
+        back.classList.remove('single-prep-column');if(fits(back))return;
+        back.classList.add('single-prep-column');if(fits(back))return;
+      }
+      // A decorative closing line is optional, the recipe content is not.
+      back.querySelector('.recipe-footer')?.remove();
+      if(!fits(back)){back.classList.remove('single-prep-column');if(!fits(back))throw new Error('עמוד הכנה אינו מספיק');}
     };
     const render=(layout:string,onlyOne=false,side=false,fallbackHeight?:number)=>{
     let p=addPage(clone(original));
@@ -167,9 +231,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     };
     if(hasPhoto){
       for(const layout of ['', 'layout-compact'])attempt(()=>render(layout,true,true));
-      for(const layout of ['', 'layout-compact','layout-dense','layout-tight']){
-        attempt(()=>preferredSpread(layout,false));attempt(()=>preferredSpread(layout,true));
-      }
+      attempt(preferredSpread);
     }
     const candidates:[string,boolean][]=[['',true],['layout-compact',true]];
     if(paper==='A4')candidates.splice(1,0,['layout-spread',true],['layout-spread layout-compact',true]);

@@ -151,30 +151,49 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
 .recipe.layout-tight .continued-title{font-size:14pt;margin-bottom:1mm}
 
 
-/* Recipe photographs keep their original proportions and are never cropped.
-   On one-page recipes the photo sits to the left of ingredients (RTL grid).
-   Two-page recipes first try a generous centered plate, then the side layout. */
+/* Approved cookbook layout (6 and 6B). Uncropped photography; short
+   recipes use right-hand photo/ingredients and left-hand directions.
+   Long recipes use a dedicated photo/ingredient page and preparation page. */
 .recipe .hero-photo{height:auto;aspect-ratio:var(--photo-ratio,1);max-height:${small?'66mm':'92mm'};object-fit:contain;object-position:center;margin:2mm auto 4mm;background:transparent}
-.recipe-photo-pair{display:grid;grid-template-columns:minmax(0,.93fr) minmax(0,1.07fr);gap:${small?'3.5mm':'6mm'};align-items:start;break-inside:avoid}
-.recipe-photo-pair .ingredients{min-width:0;margin-bottom:0}
-.recipe-photo-pair .ingredients h2{margin-top:1mm}
-.recipe-photo-pair .hero-photo{width:100%;max-height:${small?'63mm':'91mm'};margin:1mm auto 3mm}
-.recipe-photo-pair .ingredient{gap:1.5mm;overflow-wrap:anywhere}
-.recipe-photo-pair .ingredient strong{white-space:normal;text-align:left;flex-shrink:0;max-width:48%}
-.recipe-photo-pair .ingredients .ingredient-group{column-count:1}
-.recipe.photo-stacked .hero-photo{max-height:${small?'76mm':'108mm'};margin:2mm auto 4mm}
-.recipe.photo-side-long .recipe-photo-pair{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
-.recipe.photo-side-long .recipe-photo-pair .hero-photo{max-height:${small?'88mm':'120mm'}}
+.recipe.approved-recipe .recipe-head{text-align:right}
+.recipe.approved-recipe .recipe-head .rule{justify-content:flex-start;margin-right:0;margin-left:auto}
+.recipe.approved-recipe .recipe-head .rule:before{display:none}
+.recipe.approved-recipe .intro{margin-right:0;margin-left:auto}
+.recipe-photo-mat{border:1px solid #baaa88;padding:1.15mm;background:#fffdf9;break-inside:avoid}
+.recipe-photo-mat .hero-photo{display:block;width:100%;margin:0!important;object-fit:contain}
+.recipe.approved-recipe .ingredients{border:1px solid #d4c5a6;background:#f4eddf;padding:${small?'2mm 2.2mm':'3.4mm 3.4mm'};margin-bottom:0;overflow-wrap:anywhere}
+.recipe.approved-recipe .ingredients h2{margin-top:0}
+.recipe.approved-recipe .ingredient{gap:1.5mm}
+.recipe.approved-recipe .ingredient strong{white-space:normal;text-align:left;flex-shrink:0;max-width:47%}
+.recipe.photo-side .recipe-body{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,.95fr);gap:${small?'3.4mm':'5.8mm'};align-items:start;margin-top:3mm}
+.recipe-photo-column,.recipe-prep-column{min-width:0;display:flow-root}
+.recipe-photo-column .recipe-photo-mat{margin-bottom:3.5mm}
+.recipe.photo-side .recipe-photo-column .hero-photo{max-height:${small?'63mm':'91mm'}}
+.recipe.photo-side .recipe-prep-column .directions h2{margin-top:0}
+.recipe.photo-side .recipe-prep-column .step{line-height:1.6}
+.recipe.photo-side .recipe-prep-column .notes{background:#f6f0e4;padding:1.2mm 2mm;border-top:0}
+.recipe.photo-side .ingredient-group{column-count:1}
+.recipe.photo-stacked .recipe-photo-mat{width:76%;margin:3mm auto 4mm}
+.recipe.photo-stacked .recipe-photo-mat .hero-photo{max-height:var(--approved-photo-height,${small?'69mm':'106mm'})}
+.recipe-ingredient-columns,.recipe-step-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:${small?'3.4mm':'6.5mm'};align-items:start}.recipe-print-column{min-width:0;display:flow-root}
+.recipe-ingredient-columns .ingredient-group{column-count:1!important;break-inside:avoid}
+.recipe-ingredient-columns .ingredient-group h3{break-after:avoid}
+.recipe-step-columns .step-group{break-inside:auto;page-break-inside:auto}
+.recipe-step-columns .step-group h3{break-after:avoid}
+.recipe-step-columns .step{break-inside:avoid}
+.recipe-preparation-page.single-prep-column .recipe-step-columns{display:block}
+.recipe-preparation-page .notes{background:#f6f0e4;padding:1mm 2.2mm;border-top:0}
+.recipe-preparation-page .recipe-head h1{font-size:${small?'24pt':'30pt'}}
 .recipe:is(.layout-compact,.layout-dense,.layout-tight) .hero-photo{height:auto;aspect-ratio:var(--photo-ratio,1);object-fit:contain;max-height:${small?'52mm':'76mm'};background:transparent;margin:1mm auto 2mm}
-.recipe:is(.layout-dense,.layout-tight).photo-stacked .hero-photo{max-height:${small?'51mm':'72mm'}}
-.recipe:is(.layout-compact,.layout-dense,.layout-tight) .recipe-photo-pair .hero-photo{max-height:${small?'60mm':'90mm'}}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight).photo-stacked .recipe-photo-mat .hero-photo{max-height:var(--approved-photo-height,${small?'58mm':'90mm'})}
+.recipe:is(.layout-dense,.layout-tight).photo-stacked .recipe-photo-mat .hero-photo{max-height:var(--approved-photo-height,${small?'49mm':'75mm'})}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight).approved-recipe .ingredients{padding:1.6mm 2mm}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight).photo-side .recipe-prep-column .step{line-height:inherit}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight).photo-side .recipe-photo-column .hero-photo{max-height:${small?'58mm':'90mm'}}
 .recipe.compact-hero .hero-photo{height:auto;max-height:${small?'42mm':'60mm'};object-fit:contain}
-.recipe .recipe-body .recipe-photo-pair + .directions{margin-top:4mm}
 /* Exceptional long recipes still keep their entire photograph, using the
    largest fallback size that fits instead of cropping or losing text. */
 .recipe.photo-fallback .hero-photo{max-height:var(--fallback-photo-height,${small?'44mm':'65mm'});height:auto;object-fit:contain}
-
-
 /* The cover has its own page master: full bleed, with no footer/page number. */
 @page cookbook-cover{size:${options.paper==='A5'?'A5':'A4'};margin:0;@bottom-center{content:none}}
 @media print{
