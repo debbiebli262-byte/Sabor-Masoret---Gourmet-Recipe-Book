@@ -8,6 +8,9 @@ const ShoppingList = lazy(() => import('./components/ShoppingList'));
 import { WEEKLY_PLANNER_ENABLED } from './features';
 const RecipeForm = lazy(() => import('./components/RecipeForm'));
 const RecipeView = lazy(() => import('./components/RecipeView'));
+const BulkPhotoUpload = lazy(() => import('./components/BulkPhotoUpload'));
+import { matchPhoto } from './services/photoMatch';
+import type { PhotoEntry } from './services/photoArchive';
 const CategoryManager = lazy(() => import('./components/CategoryManager'));
 import ScrollToTop from './components/ScrollToTop';
 import { compactRecipeImage, checkRecipeDocumentSize } from './services/recipeImage';
@@ -23,7 +26,8 @@ import {
   doc, 
   setDoc, 
   deleteDoc, 
-  addDoc
+  addDoc,
+  runTransaction
 } from 'firebase/firestore';
 
 type SortOption = 'newest' | 'oldest' | 'alphabetical';
@@ -89,6 +93,7 @@ const App: React.FC = () => {
   const readRecipeId = () => { const hash=window.location.hash; if(!hash.startsWith('#recipe/'))return null; try{return decodeURIComponent(hash.slice(8))||null}catch{return null} };
   const [selectedRecipeId,setSelectedRecipeId]=useState<string|null>(readRecipeId);
   const [recipesLoaded,setRecipesLoaded]=useState(false);
+  const [recipesConfirmed,setRecipesConfirmed]=useState(false);
   const [recipesError,setRecipesError]=useState('');
   const [reloadRecipes,setReloadRecipes]=useState(0);
   const selectedRecipe=recipes.find(r=>r.id===selectedRecipeId&&!r.deletedAt)||null;
@@ -106,13 +111,14 @@ const App: React.FC = () => {
   const [installEvent,setInstallEvent]=useState<any>(null);
   useEffect(()=>{const onPrompt=(e:Event)=>{e.preventDefault();setInstallEvent(e)};const installed=()=>setInstallEvent(null);window.addEventListener('beforeinstallprompt',onPrompt);window.addEventListener('appinstalled',installed);return()=>{window.removeEventListener('beforeinstallprompt',onPrompt);window.removeEventListener('appinstalled',installed)}},[]);
   const installApp=async()=>{if(installEvent){await installEvent.prompt();setInstallEvent(null)}else alert('ב-Chrome באנדרואיד: לחצי על ⋮ ובחרי הוספה למסך הבית או התקנת אפליקציה. אם האפשרות אינה מופיעה, פתחי את האתר בדפדפן Chrome.')};
-  type UtilityPage = 'shopping' | 'weekly' | null;
-  const readUtilityPage = (): UtilityPage => window.location.hash === '#shopping-list' ? 'shopping' : window.location.hash === '#weekly-menu' ? (WEEKLY_PLANNER_ENABLED ? 'weekly' : 'shopping') : null;
+  type UtilityPage = 'shopping' | 'weekly' | 'photos' | null;
+  const readUtilityPage = (): UtilityPage => window.location.hash === '#bulk-photos' ? 'photos' : window.location.hash === '#shopping-list' ? 'shopping' : window.location.hash === '#weekly-menu' ? (WEEKLY_PLANNER_ENABLED ? 'weekly' : 'shopping') : null;
   const [utilityPage,setUtilityPage]=useState<UtilityPage>(readUtilityPage);
   const showPlanner=utilityPage!==null;
   useEffect(()=>{const change=()=>{if(!WEEKLY_PLANNER_ENABLED&&window.location.hash==='#weekly-menu')window.history.replaceState(null,'','#shopping-list');setUtilityPage(readUtilityPage());setSelectedRecipeId(readRecipeId());setShowFilters(false);setMobileMenu(false);window.scrollTo(0,0)};if(!WEEKLY_PLANNER_ENABLED&&window.location.hash==='#weekly-menu')change();window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
   const goShopping=()=>{setUtilityPage('shopping');setShowFilters(false);setMobileMenu(false);setSelectedRecipeId(null);window.location.hash='shopping-list';window.scrollTo(0,0)};
   const goWeeklyPlanner=()=>{if(!WEEKLY_PLANNER_ENABLED)return;setUtilityPage('weekly');setShowFilters(false);setMobileMenu(false);setSelectedRecipeId(null);window.location.hash='weekly-menu';window.scrollTo(0,0)};
+  const goBulkPhotos=()=>{setUtilityPage('photos');setMobileMenu(false);setShowFilters(false);setSelectedRecipeId(null);window.location.hash='bulk-photos';window.scrollTo(0,0)};
   const goBook=()=>{setUtilityPage(null);setMobileMenu(false);setSelectedRecipe(null);window.scrollTo(0,0)};
   const [importFile,setImportFile]=useState<{mimeType:string;data:string}|null>(null);
   const [fileName,setFileName]=useState('');
@@ -160,8 +166,10 @@ const App: React.FC = () => {
       // Cached recipes are useful immediately; clear an error only when this
       // subscription has returned data or a confirmed empty collection.
       setRecipesLoaded(true);
+      if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)setRecipesConfirmed(true);
       setRecipesError('');
     },error=>{
+      setRecipesConfirmed(false);
       console.error('Recipe read failed',error);
       setRecipesError('לא ניתן לטעון את המתכונים כרגע ('+error.code+').');
     });
@@ -195,6 +203,24 @@ const App: React.FC = () => {
     const handler = setTimeout(() => setDebouncedQuery(searchQuery), 300);
     return () => clearTimeout(handler);
   }, [searchQuery]);
+
+  // This editor-only feature updates the image field alone. A fresh server
+  // transaction prevents replacing a photo supplied concurrently, recreating a
+  // deleted recipe, or changing an entry whose identity/title has changed.
+  const handleBulkPhoto = useCallback(async (photo:PhotoEntry,dataUrl:string):Promise<'saved'|'skipped'>=>{
+    if(!canEdit||!auth.currentUser||!recipesConfirmed||recipesError)throw Error('הפעולה דורשת חיבור פעיל עם הרשאת עריכה.');
+    const editorUid=auth.currentUser.uid;
+    const image=await compactRecipeImage(dataUrl);
+    if(auth.currentUser?.uid!==editorUid)throw Error('חשבון העריכה השתנה.');
+    return runTransaction(db,async transaction=>{
+      const ref=doc(db,'recipes',photo.recipeId);
+      const snap=await transaction.get(ref);
+      if(!snap.exists()||matchPhoto(photo,{...snap.data(),id:snap.id} as Recipe)!=='ready')return 'skipped';
+      checkRecipeDocumentSize({...snap.data(),image});
+      transaction.update(ref,{image});
+      return 'saved';
+    },{maxAttempts:1});
+  },[canEdit,recipesConfirmed,recipesError]);
 
   const handleSaveRecipe = useCallback(async (recipeData: Partial<Recipe>) => {
     if(!canEdit)return false;
@@ -331,6 +357,16 @@ const App: React.FC = () => {
     observer.observe(target);return()=>observer.disconnect();
   },[galleryActive,visibleCount,processedRecipes.length]);
 
+  if(utilityPage==='photos'){
+    if(!canEdit)return <main dir="rtl" className="max-w-xl mx-auto p-7 text-center">
+      <h1 className="serif text-3xl">העלאה מרוכזת של תמונות</h1>
+      <p className="my-5">האפשרות זמינה רק לאחר כניסה לחשבון עם הרשאת עריכה.</p>
+      {!user&&<button className="bg-[#333A31] text-white px-5 py-3" onClick={login}>כניסה עם Google לעריכה</button>}
+      <button className="block underline mx-auto mt-5" onClick={goBook}>חזרה לספר המתכונים</button>
+    </main>;
+    return <Suspense fallback={<main className="text-center py-20" role="status">טוען…</main>}><BulkPhotoUpload recipes={recipes} ready={recipesConfirmed} loadError={recipesError} onClose={goBook} onSave={handleBulkPhoto}/></Suspense>;
+  }
+
   return (
     <div className="mobile-main min-h-screen pb-32 px-3 md:px-12 transition-colors duration-700 font-heebo" dir="rtl">
       <header className="glass-header site-header py-6 mb-8">
@@ -392,7 +428,7 @@ const App: React.FC = () => {
           <div className="desktop-actions flex flex-wrap justify-center items-center gap-2">
             {user ? <button onClick={() => signOut(auth).catch(() => alert("ההתנתקות נכשלה"))} className="border px-3 py-2 text-xs">{"התנתקות"} · {canEdit ? "עריכה" : "צפייה בלבד"}</button> : <button onClick={login} className="border px-3 py-2 text-xs">{"כניסה עם Google לעריכה"}</button>}
             <button onClick={goBook} className={!showPlanner?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>{"ספר המתכונים"}</button><button onClick={goShopping} className={utilityPage==='shopping'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border border-[#A68C58] px-4 py-2 text-sm"}>רשימת קניות</button>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner} className={utilityPage==='weekly'?"bg-[#333A31] text-white px-4 py-2 text-sm":"border px-4 py-2 text-sm"}>תפריט שבועי</button>}
-            {canEdit && <><button onClick={()=>{goBook();setShowTrash(v=>!v)}} className="border px-3 py-2 text-xs">{"סל מחזור"}</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}} className="border px-3 py-2 text-xs">{"גיבוי"}</button></>}
+            {canEdit && <><button onClick={goBulkPhotos} className="border border-[#8B7355] px-3 py-2 text-xs">העלאה מרוכזת של תמונות</button><button onClick={()=>{goBook();setShowTrash(v=>!v)}} className="border px-3 py-2 text-xs">{"סל מחזור"}</button><button onClick={()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}} className="border px-3 py-2 text-xs">{"גיבוי"}</button></>}
             {!canEdit && <span className="text-xs text-[#8B7355]">{"צפייה בלבד"}</span>}
             <button disabled={!recipes.length} onClick={() => printEdition(recipes)} className="border border-[#8B7355] px-3 py-2 text-xs">{"הדפסת כל הספר / PDF"}</button>
             {selectedRecipe && <button onClick={() => printEdition([selectedRecipe],false)} className="border border-[#8B7355] px-3 py-2 text-xs">{"הדפסת מתכון"}</button>}
@@ -534,7 +570,7 @@ const App: React.FC = () => {
       </main>
       </>}
       </Suspense>
-      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>תפריט שבועי</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
+      {mobileMenu&&<div className="mobile-menu md:hidden" role="dialog" aria-label={"תפריט"}>{WEEKLY_PLANNER_ENABLED&&<button onClick={goWeeklyPlanner}>תפריט שבועי</button>}<button onClick={()=>{setMobileMenu(false);installApp()}}>{"התקנה במסך הבית"}</button><button onClick={()=>{setMobileMenu(false);printEdition(recipes)}}>{"הדפסת הספר"}</button>{user?<button onClick={()=>{setMobileMenu(false);signOut(auth).catch(()=>alert('ההתנתקות נכשלה'))}}>{"התנתקות"}</button>:<button onClick={()=>{setMobileMenu(false);login()}}>{"כניסה עם Google לעריכה"}</button>}{canEdit&&<><button onClick={goBulkPhotos}>העלאה מרוכזת של תמונות</button><button onClick={()=>{goBook();setShowImportBar(true);window.scrollTo(0,0)}}>{"ייבוא מתכון באמצעות AI"}</button><button onClick={()=>{goBook();setShowCategoryManager(true)}}>{"ניהול קטגוריות"}</button><button onClick={()=>{goBook();setShowTrash(true);window.scrollTo(0,0)}}>{"סל מחזור"}</button><button onClick={()=>{setMobileMenu(false);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({recipes,categories},null,2)],{type:'application/json'}));a.download='sabor-masoret-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}>{"הורדת גיבוי"}</button></>}</div>}
       <nav className="mobile-nav" aria-label={"ניווט ראשי"}><button onClick={()=>{goBook();setShowForm(false);setEditingRecipe(null);setDraft(null);setSelectedRecipe(null);setShowImportBar(false);setShowTrash(false);setSelectedCategoryId('all');setSearchQuery('');window.scrollTo(0,0)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg>{"ספר"}</button><button onClick={goShopping} aria-label="רשימת קניות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10h7M9 14h7M9 18h7"/></svg>{"קניות"}</button><button onClick={()=>{setMobileMenu(false);if(!canEdit){login();return}setDraft(null);setSelectedRecipe(null);setEditingRecipe(null);setShowForm(true);goBook();setShowImportBar(false)}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg>{"מתכון חדש"}</button><button aria-expanded={mobileMenu} onClick={()=>setMobileMenu(v=>!v)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h16M4 18h16"/></svg>{"עוד"}</button></nav>
       <div className="hidden md:block"><ScrollToTop /></div>
     </div>
