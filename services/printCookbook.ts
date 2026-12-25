@@ -150,6 +150,31 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
 .recipe.layout-tight .hero-photo{height:${options.paper==='A5'?'17mm':'25mm'}}
 .recipe.layout-tight .continued-title{font-size:14pt;margin-bottom:1mm}
 
+
+/* Recipe photographs keep their original proportions and are never cropped.
+   On one-page recipes the photo sits to the left of ingredients (RTL grid).
+   Two-page recipes first try a generous centered plate, then the side layout. */
+.recipe .hero-photo{height:auto;aspect-ratio:var(--photo-ratio,1);max-height:${small?'66mm':'92mm'};object-fit:contain;object-position:center;margin:2mm auto 4mm;background:transparent}
+.recipe-photo-pair{display:grid;grid-template-columns:minmax(0,.93fr) minmax(0,1.07fr);gap:${small?'3.5mm':'6mm'};align-items:start;break-inside:avoid}
+.recipe-photo-pair .ingredients{min-width:0;margin-bottom:0}
+.recipe-photo-pair .ingredients h2{margin-top:1mm}
+.recipe-photo-pair .hero-photo{width:100%;max-height:${small?'63mm':'91mm'};margin:1mm auto 3mm}
+.recipe-photo-pair .ingredient{gap:1.5mm;overflow-wrap:anywhere}
+.recipe-photo-pair .ingredient strong{white-space:normal;text-align:left;flex-shrink:0;max-width:48%}
+.recipe-photo-pair .ingredients .ingredient-group{column-count:1}
+.recipe.photo-stacked .hero-photo{max-height:${small?'76mm':'108mm'};margin:2mm auto 4mm}
+.recipe.photo-side-long .recipe-photo-pair{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+.recipe.photo-side-long .recipe-photo-pair .hero-photo{max-height:${small?'88mm':'120mm'}}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight) .hero-photo{height:auto;aspect-ratio:var(--photo-ratio,1);object-fit:contain;max-height:${small?'52mm':'76mm'};background:transparent;margin:1mm auto 2mm}
+.recipe:is(.layout-dense,.layout-tight).photo-stacked .hero-photo{max-height:${small?'51mm':'72mm'}}
+.recipe:is(.layout-compact,.layout-dense,.layout-tight) .recipe-photo-pair .hero-photo{max-height:${small?'60mm':'90mm'}}
+.recipe.compact-hero .hero-photo{height:auto;max-height:${small?'42mm':'60mm'};object-fit:contain}
+.recipe .recipe-body .recipe-photo-pair + .directions{margin-top:4mm}
+/* Exceptional long recipes still keep their entire photograph, using the
+   largest fallback size that fits instead of cropping or losing text. */
+.recipe.photo-fallback .hero-photo{max-height:var(--fallback-photo-height,${small?'44mm':'65mm'});height:auto;object-fit:contain}
+
+
 /* The cover has its own page master: full bleed, with no footer/page number. */
 @page cookbook-cover{size:${options.paper==='A5'?'A5':'A4'};margin:0;@bottom-center{content:none}}
 @media print{
@@ -174,7 +199,13 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
     try {paginateBook(w,originals,options.paper||'A4');w.document.body.classList.remove('pagination-error');ready=true;return true;}
     catch (err) {ready=false;const main=w.document.querySelector('main')!;main.replaceChildren(...originals.map(el=>el.cloneNode(true)));w.document.body.classList.add('pagination-error');w.alert('לא ניתן לעמד את הספר: '+(err instanceof Error?err.message:String(err)));return false;}
   };
-  const initialize=async()=>{try{await w.document.fonts.ready}catch{};prepareBook();};
+  const measurePhotos=async()=>{
+    if(w.document.body.classList.contains('no-photos'))return;
+    const images=originals.flatMap(el=>Array.from(el.querySelectorAll<HTMLImageElement>('.hero-photo')));
+    await Promise.race([Promise.all(images.map(async img=>{try{await img.decode()}catch{}})),new Promise(resolve=>w.setTimeout(resolve,3500))]);
+    for(const img of images){if(img.naturalWidth&&img.naturalHeight)img.style.setProperty('--photo-ratio',String(img.naturalWidth/img.naturalHeight));}
+  };
+  const initialize=async()=>{try{await w.document.fonts.ready}catch{};await measurePhotos();prepareBook();};
   void initialize();
   w.addEventListener('beforeprint',()=>{if(!ready)prepareBook();});
   w.document.getElementById('print')?.addEventListener('click',async()=>{
@@ -185,10 +216,11 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
       }
     }
     try{await w.document.fonts.ready}catch{}
+    await measurePhotos();
     if(!prepareBook())return;
     if(book&&!w.document.body.classList.contains('no-photos')){try{await Promise.all(Array.from(w.document.querySelectorAll<HTMLImageElement>('.chapter-photo')).map(img=>img.decode()))}catch{w.alert('טעינת תמונת פרק נכשלה. נסי לפתוח מחדש את חלון ההדפסה.');return;}}
     w.print();
   });
   w.document.getElementById('close')?.addEventListener('click',()=>w.close());
-  w.document.getElementById('photos')?.addEventListener('change',e=>{w.document.body.classList.toggle('no-photos',!(e.target as HTMLInputElement).checked);ready=false;prepareBook();});
+  w.document.getElementById('photos')?.addEventListener('change',async e=>{w.document.body.classList.toggle('no-photos',!(e.target as HTMLInputElement).checked);ready=false;await measurePhotos();prepareBook();});
 }

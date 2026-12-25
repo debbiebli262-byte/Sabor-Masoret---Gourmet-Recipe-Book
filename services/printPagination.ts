@@ -61,10 +61,41 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     const running=original.querySelector('.running')!;
     const firstPage=main.children.length;
     actual.set(id,firstPage+1);
-    const render=(layout:string,onlyOne=false)=>{
+    const hasPhoto=!!original.querySelector('.hero-photo')&&!doc.body.classList.contains('no-photos');
+    const setRunning=(page:HTMLElement)=>{const span=page.querySelector('.running > span');if(span)span.textContent=(span.textContent||'').replace(/\s*\/\s*\d+$/,'')+' / '+displayNo(pageNo());};
+    const placePhoto=(page:HTMLElement)=>{
+      const photo=page.querySelector('.hero-photo'),ingredients=page.querySelector('.recipe-body > .ingredients');
+      if(!photo||!ingredients||!hasPhoto)return;
+      const pair=make('div','recipe-photo-pair');
+      ingredients.before(pair);pair.append(ingredients,photo);
+      page.classList.add('photo-side');
+    };
+    // Preferred spread: no ingredient or instruction is dropped, and the
+    // first page contains the full photograph and ingredient list together.
+    const preferredSpread=(layout:string,side:boolean)=>{
+      const front=addPage(clone(original));
+      if(layout)front.classList.add(...layout.split(' '));
+      front.classList.add(side?'photo-side-long':'photo-stacked');
+      front.querySelector('.directions')?.remove();
+      front.querySelectorAll('.notes,.credit,.recipe-footer').forEach(el=>el.remove());
+      if(side)placePhoto(front);
+      setRunning(front);
+      if(!fits(front))throw new Error('עמוד מצרכים אינו מספיק');
+      const back=addPage(make('article','recipe sheet'));
+      if(layout)back.classList.add(...layout.split(' '));
+      back.append(clone(running));setRunning(back);
+      const h=make('h2','continued-title');h.textContent=title+' · המשך';back.append(h);
+      const body=make('div','recipe-body');back.append(body);
+      body.append(clone(original.querySelector('.directions')!));
+      for(const el of Array.from(original.children).filter(el=>el.matches('.notes,.credit,.recipe-footer')))back.append(clone(el));
+      if(!fits(back))throw new Error('עמוד הכנה אינו מספיק');
+    };
+    const render=(layout:string,onlyOne=false,side=false,fallbackHeight?:number)=>{
     let p=addPage(clone(original));
     if(layout)p.classList.add(...layout.split(' '));
-    const setRunning=(page:HTMLElement)=>{const span=page.querySelector('.running > span');if(span)span.textContent=(span.textContent||'').replace(/\s*\/\s*\d+$/,'')+' / '+displayNo(pageNo());};
+    if(side)placePhoto(p);
+    const applyFallback=(page:HTMLElement)=>{if(fallbackHeight){page.classList.add('photo-fallback');page.style.setProperty('--fallback-photo-height',fallbackHeight+'mm');}};
+    applyFallback(p);
     setRunning(p);
     if(fits(p))return;
     p.remove();
@@ -73,7 +104,7 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
       if(main.children.length>=firstPage+2)throw new Error('שני עמודים אינם מספיקים');
       const p=addPage(make('article','recipe sheet'));
       if(layout)p.classList.add(...layout.split(' '));
-      p.append(clone(running));setRunning(p);
+      applyFallback(p);p.append(clone(running));setRunning(p);
       if(continued){const h=make('h2','continued-title');h.textContent=title+' · המשך';p.append(h);}else p.id=id;
       return p;
     };
@@ -129,12 +160,28 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
     const footer=original.querySelector('.recipe-footer');if(footer){const end=clone(footer);p.append(end);if(!fits(p))end.remove();}
     };
     let packed=false;
+    const attempt=(run:()=>void)=>{
+      if(packed)return;
+      try{run();packed=true;}
+      catch{while(main.children.length>firstPage)main.lastElementChild!.remove();}
+    };
+    if(hasPhoto){
+      for(const layout of ['', 'layout-compact'])attempt(()=>render(layout,true,true));
+      for(const layout of ['', 'layout-compact','layout-dense','layout-tight']){
+        attempt(()=>preferredSpread(layout,false));attempt(()=>preferredSpread(layout,true));
+      }
+    }
     const candidates:[string,boolean][]=[['',true],['layout-compact',true]];
     if(paper==='A4')candidates.splice(1,0,['layout-spread',true],['layout-spread layout-compact',true]);
-    candidates.push(['',false],['layout-compact',false],['layout-dense',false],['layout-tight',false]);
-    for(const [layout,onlyOne] of candidates){
-      try{render(layout,onlyOne);packed=true;break;}
-      catch(err){while(main.children.length>firstPage)main.lastElementChild!.remove();}
+    if(hasPhoto){
+      // The ordinary split path can use both pages for long directions.
+      // Keep the largest possible uncropped photo before reducing it further.
+      for(const height of paper==='A5'?[52,44,36,28,21,17]:[76,65,52,43,32,25]){
+        for(const layout of ['','layout-compact','layout-dense','layout-tight'])attempt(()=>render(layout,false,false,height));
+      }
+    }else{
+      candidates.push(['',false],['layout-compact',false],['layout-dense',false],['layout-tight',false]);
+      for(const [layout,onlyOne] of candidates)attempt(()=>render(layout,onlyOne));
     }
     if(!packed)throw new Error('המתכון "'+title+'" ארוך מדי לשני עמודים בגודל '+paper+'. '+(paper==='A5'?'בחרי A4.':'יש לקצר את הטקסט לפני ההדפסה.'));
   }
