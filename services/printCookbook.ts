@@ -157,10 +157,10 @@ export function printCookbook(recipes: Recipe[], categories: Category[], book = 
    recipes use right-hand photo/ingredients and left-hand directions.
    Long recipes use a dedicated photo/ingredient page and preparation page. */
 .recipe .hero-photo{height:auto;aspect-ratio:var(--photo-ratio,1);max-height:${small?'66mm':'92mm'};object-fit:contain;object-position:center;margin:2mm auto 4mm;background:transparent}
-.recipe.approved-recipe .recipe-head{text-align:right}
-.recipe.approved-recipe .recipe-head .rule{justify-content:flex-start;margin-right:0;margin-left:auto}
+.recipe.approved-recipe .recipe-head{text-align:start}
+.recipe.approved-recipe .recipe-head .rule{justify-content:flex-start;margin-inline-start:0;margin-inline-end:auto}
 .recipe.approved-recipe .recipe-head .rule:before{display:none}
-.recipe.approved-recipe .intro{margin-right:0;margin-left:auto}
+.recipe.approved-recipe .intro{margin-inline-start:0;margin-inline-end:auto}
 .recipe-photo-mat{border:1px solid #baaa88;padding:1.15mm;background:#fffdf9;break-inside:avoid}
 .recipe-photo-mat .hero-photo{display:block;width:100%;margin:0!important;object-fit:contain}
 .recipe.approved-recipe .ingredients{border:1px solid #d4c5a6;background:#f4eddf;padding:${small?'2mm 2.2mm':'3.4mm 3.4mm'};margin-bottom:0;overflow-wrap:anywhere}

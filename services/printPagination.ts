@@ -12,7 +12,9 @@ export function paginateBook(w: Window, source: HTMLElement[], paper: 'A4'|'A5')
       const s=w.getComputedStyle(el);return el.getBoundingClientRect().bottom+(parseFloat(s.marginBottom)||0)<=bottom+0.5;
     });
   };
-  const addPage=(el:HTMLElement)=>{el.classList.add('book-page', (main.children.length+1)%2?'binding-right':'binding-left');main.append(el);return el;};
+  // In a left-bound Spanish book, odd-numbered pages open to the right.
+  // Hebrew is right-bound, so the physical inside margin is reversed.
+  const addPage=(el:HTMLElement)=>{const odd=(main.children.length+1)%2===1;const rightBinding=es?!odd:odd;el.classList.add('book-page',rightBinding?'binding-right':'binding-left');main.append(el);return el;};
   const pageNo=()=>main.children.length;
   const displayNo=(n:number)=>String(n).padStart(2,'0');
   const actual=new Map<string,number>();
