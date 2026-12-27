@@ -114,6 +114,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
   });
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [image, setImage] = useState<string>('');
+  const [lowCalorie,setLowCalorie]=useState(false);
   const [bulkIngredients,setBulkIngredients] = useState('');
   const [bulkMessage,setBulkMessage] = useState('');
   const createIngredients = () => {
@@ -145,6 +146,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
       
       if (source.image) setImage(source.image);
       if (source.categoryId) setCategoryId(source.categoryId);
+      setLowCalorie(source.lowCalorie===true);
     }
   }, [initialRecipe,draft,language]);
 
@@ -333,6 +335,9 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
               )}
             </div>
 
+            <div className="border border-[#D7C8A9] p-3 rounded-md space-y-3">
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lowCalorie} onChange={e=>setLowCalorie(e.target.checked)}/>{loc("מתכון דל קלוריות","Receta baja en calorías")}</label>
+            </div>
             <div>
               <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold block mb-3">{t.description}</label>
               <textarea
@@ -437,7 +442,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
             if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||(!isQualitativeUnit(i.unit)&&(!Number.isFinite(i.amount)||i.amount<0)))){alert(loc("יש להשלים שם לכל מצרך ושם מתכון, ולבחור כמות או ״ללא כמות״ / ״לפי הטעם״","Completá el nombre de la receta y de cada ingrediente; elegí una cantidad, Sin cantidad o A gusto"));return}
 
             setSaving(true);
-            try{await onSave({[language]:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},originalLanguage:language,keepOtherLanguage:!autoSync,image,categoryId:categoryId||'',...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
+            try{await onSave({[language]:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},originalLanguage:language,keepOtherLanguage:!autoSync,image,categoryId:categoryId||'',lowCalorie,...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
           }} className="flex-1 bg-[#1C1C1C] text-white font-bold py-5 text-xs uppercase tracking-[0.4em] hover:bg-[#8B7355] shadow-2xl transition-all">
             {saving?loc('שומר מתכון…','Guardando receta…'):t.save}
           </button>

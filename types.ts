@@ -48,6 +48,7 @@ export interface Recipe {
   deletedAt?: number|null;
   es?: RecipeContent | null;
   categoryId?: string;
+  lowCalorie?: boolean;
   [Language.HE]: RecipeContent;
   userId?: string;
 }

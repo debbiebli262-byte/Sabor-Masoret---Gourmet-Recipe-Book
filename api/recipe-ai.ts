@@ -1,4 +1,4 @@
-import { NUTRITION_ENABLED } from '../features';
+import { NUTRITION_ENABLED } from '../featureFlags.mjs';
 import { GoogleGenAI } from '@google/genai';
 import { createPublicKey, verify } from 'node:crypto';
 const project='gen-lang-client-0620526986';
@@ -46,13 +46,12 @@ export default async function handler(req:any,res:any){
  if(req.method!=='POST')return res.status(405).json({error:'Method not allowed'});
  const token=String(req.headers.authorization||'').replace(/^Bearer /,'');
  if(!await authorized(token))return res.status(403).json({error:'אין הרשאת עריכה'});
- if(!NUTRITION_ENABLED){
-  let action=req.body?.action;
-  if(typeof req.body==='string'){try{action=JSON.parse(req.body)?.action}catch{}}
-  if(action==='nutrition'||action==='foodSearch')return res.status(403).json({error:'חישוב ערכים תזונתיים מושבת זמנית'});
- }
- if(req.body?.action==='foodSearch'){
-  const q=String(req.body.query||'').trim();
+ let body:any;
+ try{body=typeof req.body==='string'?JSON.parse(req.body):req.body;}catch{return res.status(400).json({error:'Invalid JSON'});}
+ if(!body||typeof body!=='object'||Array.isArray(body))return res.status(400).json({error:'Invalid request body'});
+ if(!NUTRITION_ENABLED&&(body.action==='nutrition'||body.action==='foodSearch'))return res.status(403).json({error:'חישוב ערכים תזונתיים מושבת זמנית'});
+ if(body.action==='foodSearch'){
+  const q=String(body.query||'').trim();
   if(q.length<2||q.length>150)return res.status(400).json({error:'Invalid query'});
   const key=process.env.USDA_API_KEY;
   if(!key)return res.status(503).json({error:'USDA unavailable'});
@@ -69,9 +68,8 @@ export default async function handler(req:any,res:any){
  }
  const key=process.env.GEMINI_API_KEY;
  if(!key)return res.status(503).json({error:'מפתח Gemini אינו מוגדר בשרת'});
- const body=typeof req.body==='string'?JSON.parse(req.body):req.body||{};
- const ai=new GoogleGenAI({apiKey:key});
  try{
+  const ai=new GoogleGenAI({apiKey:key});
   if(body.action==='translate'||body.action==='translateCategory'){
    const target=body.target;
    if(target!=='he'&&target!=='es')return res.status(400).json({error:'Unsupported language'});
