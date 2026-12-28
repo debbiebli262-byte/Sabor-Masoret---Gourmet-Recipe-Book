@@ -37,7 +37,14 @@ export interface RecipeContent {
   ovenInstructions?: string;
 }
 
+export interface KosherVariant {
+  he: RecipeContent;
+  es: RecipeContent;
+  updatedAt: number;
+}
+
 export interface Recipe {
+  kosherVariant?: KosherVariant;
   originalLanguage?: 'he'|'es';
   translationPending?: 'he'|'es'|null;
   translationUpdatedAt?: number;

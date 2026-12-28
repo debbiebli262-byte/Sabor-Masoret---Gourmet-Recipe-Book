@@ -17,7 +17,7 @@ export type GroceryItem = {
   source: 'recipe' | 'manual'; baseQuantity?: string; removed?: boolean; nameEs?:string; quantityEs?:string; baseName?:string;
 };
 export type ShoppingListState = {
-  recipeIds: string[]; items: GroceryItem[]; hideDone: boolean; initialized: boolean; legacyChecked: string[];
+  recipeIds: string[]; items: GroceryItem[]; variantKey?: string; hideDone: boolean; initialized: boolean; legacyChecked: string[];
 };
 export const departmentLabel=(id:Department,label:string,language:Language)=>language===Language.ES?({produce:'Frutas y verduras',dairy:'Lácteos y huevos',meat:'Carnes y pescados',bakery:'Panadería',pantry:'Almacén y legumbres',spices:'Condimentos y salsas',frozen:'Congelados',drinks:'Bebidas',household:'Limpieza y hogar',other:'General'}[id]):label;
 export const groceryName=(item:GroceryItem,language:Language)=>language===Language.ES&&item.nameEs&&(!item.baseName||item.name===item.baseName)?item.nameEs:item.name;
@@ -78,6 +78,16 @@ export function updateRecipeItems(state: ShoppingListState, recipeIds: string[],
     } else generated.push({id,name:entry.name,baseName:entry.name,nameEs:entry.nameEs,quantityEs,quantity,baseQuantity:quantity,department:guessDepartment(entry.name),status:!state.initialized&&[...entry.legacy].every(key=>state.legacyChecked.includes(key))?'bought':'pending',source:'recipe'});
   }
   return {...state,recipeIds,items:[...generated,...state.items.filter(i=>i.source==='manual')],initialized:true,legacyChecked:[]};
+}
+export function shoppingVariantKey(ids:string[],versions:Record<string,string>):string {
+  return [...new Set(ids)].filter(id=>versions[id]).sort().map(id=>id+':'+versions[id]).join('|');
+}
+export function addRecipeToShopping(recipeId:string,recipes:Recipe[],versions:Record<string,string>):void {
+  const state=loadShopping();
+  const ids=state.recipeIds.includes(recipeId)?state.recipeIds:[...state.recipeIds,recipeId];
+  if(ids.some(id=>!recipes.some(r=>r.id===id)))throw Error('Some selected recipes are unavailable');
+  const next={...updateRecipeItems(state,ids,recipes),variantKey:shoppingVariantKey(ids,versions)};
+  localStorage.setItem(SHOPPING_V3_KEY,JSON.stringify(next));
 }
 export function blankShopping(): ShoppingListState {
   return {recipeIds:[],items:[],hideDone:false,initialized:true,legacyChecked:[]};

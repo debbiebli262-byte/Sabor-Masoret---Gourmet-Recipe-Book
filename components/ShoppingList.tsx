@@ -2,19 +2,25 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Category, Language, Recipe } from '../types';
 import { recipeContent, locale, direction, selectText, normalizeSearch } from '../services/localization';
 import { categoryLabel } from '../constants';
-import { blankShopping, updateRecipeItems, useShoppingState } from '../services/shopping';
+import { blankShopping, updateRecipeItems, useShoppingState, shoppingVariantKey } from '../services/shopping';
 import GroceryChecklist from './GroceryChecklist';
 
 const PAGE_SIZE = 8;
 const ALL = '__all__';
 const UNCATEGORIZED = '__uncategorized__';
+const NO_VARIANTS:Record<string,string>={};
 const buttonStyle = 'min-h-[44px] border border-[#D7C8A9] px-3 text-sm disabled:opacity-40';
 
-export default function ShoppingList({ recipes, categories, loaded, onClose, language=Language.HE }: {
-  recipes: Recipe[]; categories: Category[]; loaded: boolean; onClose: () => void; language?: Language;
+export default function ShoppingList({ recipes, categories, loaded, onClose, language=Language.HE, variantVersions=NO_VARIANTS }: {
+  recipes: Recipe[]; variantVersions?:Record<string,string>; categories: Category[]; loaded: boolean; onClose: () => void; language?: Language;
 }) {
   const {state,change,storageError} = useShoppingState();const loc=(he:string,es:string)=>selectText(language,he,es);
   useEffect(()=>{if(!loaded||!state.initialized||!state.recipeIds.length)return;const updated=updateRecipeItems(state,state.recipeIds,recipes);const lookup=new Map(updated.items.map(i=>[i.id,i]));const next=state.items.map(i=>{const n=lookup.get(i.id);return n&&i.source==='recipe'?{...i,nameEs:n.nameEs,quantityEs:n.quantityEs,baseName:n.baseName}:i});if(JSON.stringify(next)!==JSON.stringify(state.items))change(current=>({...current,items:current.items.map(i=>{const n=lookup.get(i.id);return n&&i.source==='recipe'?{...i,nameEs:n.nameEs,quantityEs:n.quantityEs,baseName:n.baseName}:i})}));},[loaded,recipes,state.recipeIds,state.initialized]);
+  const selectedVariantKey=shoppingVariantKey(state.recipeIds,variantVersions);
+  useEffect(()=>{
+    if(!loaded||!state.recipeIds.every(id=>recipes.some(r=>r.id===id))||(state.variantKey||'')===selectedVariantKey)return;
+    change(current=>({...updateRecipeItems(current,current.recipeIds,recipes),variantKey:shoppingVariantKey(current.recipeIds,variantVersions)}));
+  },[loaded,recipes,state.recipeIds,state.variantKey,selectedVariantKey,variantVersions]);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL);
   const [page, setPage] = useState(0);
@@ -27,7 +33,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
       alert(loc("חלק מהמתכונים שנבחרו עדיין לא זמינים. המתיני לטעינה או הסירי את המתכון שאינו זמין כדי לעדכן את הרשימה.","Algunas recetas seleccionadas todavía no están disponibles. Esperá a que carguen o quitá la receta no disponible."));
       return;
     }
-    change(current=>updateRecipeItems(current,recipeIds,recipes));
+    change(current=>({...updateRecipeItems(current,recipeIds,recipes),variantKey:shoppingVariantKey(recipeIds,variantVersions)}));
   };
   const totals = state.items.filter(i=>!i.removed);
   const byId = useMemo(() => new Map(recipes.map(r => [r.id, r])), [recipes]);
@@ -98,7 +104,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
             return <button key={r.id} type="button" aria-label={count? 'הפחתת כמות של '+recipeContent(r,language).title+' (נבחר '+count+')' : 'הוספת '+recipeContent(r,language).title+' לרשימת הקניות'} aria-pressed={count>0} onClick={()=>{if(!count)add(r.id);else removeOne(r.id)}} className={'w-full min-w-0 flex items-center gap-3 p-2 text-start border min-h-[78px] '+(count?'bg-[#EEF0E8] border-[#87957D]':'bg-[#FAF9F6] border-[#E3D9C6] hover:border-[#806A47]')}>
               {r.image?<img src={r.image} alt="" loading="lazy" className="w-[68px] h-[68px] object-cover shrink-0"/>:<div aria-hidden="true" className="w-[68px] h-[68px] bg-[#F0ECE3] flex items-center justify-center shrink-0 text-xl text-[#806A47]">🍴</div>}
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium leading-snug break-words">{recipeContent(r,language).title}</p>
+                <p className="text-sm font-medium leading-snug break-words">{recipeContent(r,language).title}{variantVersions[r.id]&&<span className="block text-xs text-[#806A47]">{loc('גרסה כשרה','Versión kasher')}</span>}</p>
                 <p className="text-xs text-[#806A47] mt-1 break-words">{categoryNames.get(categoryFor(r))||loc("ללא קטגוריה","Sin categoría")}</p>
               </div>
               <span aria-hidden="true" className={'w-8 h-8 flex items-center justify-center shrink-0 border text-lg '+(count?'bg-[#333A31] text-white border-[#333A31]':'border-[#D7C8A9] text-[#333A31]')}>{count?'✓':'+'}</span>
@@ -119,7 +125,7 @@ export default function ShoppingList({ recipes, categories, loaded, onClose, lan
           {counts.size===0?<p className="text-sm text-[#806A47] py-3">{loc("עדיין לא בחרת מתכונים לרשימה.","Todavía no elegiste recetas.")}</p>:<ul className="divide-y divide-[#E9E3D8]">
             {[...counts].map(([id,count])=>{
               const recipe=byId.get(id);
-              const title=recipe?recipeContent(recipe,language).title:loc(loaded?'מתכון לא זמין כרגע':'טוען מתכון…',loaded?'Receta no disponible':'Cargando receta…');
+              const title=recipe?recipeContent(recipe,language).title+(variantVersions[id]?loc(' · גרסה כשרה',' · Versión kasher'):''):loc(loaded?'מתכון לא זמין כרגע':'טוען מתכון…',loaded?'Receta no disponible':'Cargando receta…');
               return <li key={id} className="flex gap-2 items-center justify-between py-2">
                 <span className="flex-1 min-w-0 text-sm break-words">{title}</span>
                 <div className="flex items-center gap-1 shrink-0">

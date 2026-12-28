@@ -12,6 +12,7 @@ import { selectText, recipeContent, hasTranslation } from '../services/localizat
 interface Props {
   language: Language;
   initialRecipe?: Recipe;
+  variantMode?: boolean;
   draft?: Recipe;
   categories: Category[];
   onSave: (recipe: Partial<Recipe> & {keepOtherLanguage?:boolean}) => Promise<boolean>;
@@ -100,7 +101,7 @@ const FoodEditor=({ing,onChange}:{ing:Ingredient;onChange:(v:any)=>void})=>{
  const search=async()=>{setStatus('מחפש…');setFoods([]);try{const token=await auth.currentUser?.getIdToken();const r=await fetch('/api/recipe-ai',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'foodSearch',query:query.trim()})});const d=await r.json();if(!r.ok)throw Error();setFoods(d.foods||[]);setStatus(d.foods?.length?'':'לא נמצאו תוצאות')}catch{setStatus('החיפוש נכשל')}};
  return <div className="col-span-12 border-b border-[#D7C8A9] pb-3 space-y-2"><div className="grid grid-cols-2 md:grid-cols-4 gap-2">{fields.map(([k,label])=><label key={k} className="text-xs">{label}<input type="number" min="0" step="any" className="block w-full border p-2" value={values[k]===null||!amount?'':Math.round(values[k]!*amount*100)/100} onChange={e=>save({...values,[k]:e.target.value===''||!amount?null:Math.max(0,e.target.valueAsNumber)/amount},'manual')}/></label>)}</div><div className="flex gap-2"><input className="min-w-0 flex-1 border p-2 text-xs" placeholder="חיפוש USDA באנגלית" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" disabled={query.trim().length<2} onClick={search} className="border px-3 text-xs">חיפוש</button></div>{status&&<p className="text-xs">{status}</p>}{foods.map(f=><button key={f.id} type="button" className="block text-xs underline" onClick={()=>{if(ing.unit!=='gram'&&ing.unit!=='kg'){setStatus('יש לבחור גרם או קילוגרם, או להזין ערכים ידנית');return}const factor=ing.unit==='kg'?10:0.01;save({kcal:f.kcal===null?null:f.kcal*factor,protein:f.protein===null?null:f.protein*factor,carbs:f.carbs===null?null:f.carbs*factor,fat:f.fat===null?null:f.fat*factor},'USDA '+f.id);setFoods([])}}>{f.name} {f.brand}</button>)}<p className="text-xs text-[#806A47]">{valid?saved!.source:'ערכים חסרים — ניתן להזין ידנית'}</p></div>
 };
-const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categories, onSave, onCancel, onAddCategory }) => {
+const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categories, onSave, onCancel, onAddCategory, variantMode=false }) => {
   const t = UI_STRINGS[language];const loc=(he:string,es:string)=>selectText(language,he,es);
   const [saving,setSaving]=useState(false);const [translating,setTranslating]=useState(false);const [autoSync,setAutoSync]=useState(true);const [languageReady,setLanguageReady]=useState(true);
 
@@ -262,12 +263,13 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
     <div className="recipe-form bg-white p-8 md:p-16 border-[0.5px] border-[#1C1C1C]/10 shadow-2xl max-w-5xl mx-auto animate-in fade-in duration-700 relative">
       <div className="text-center mb-16">
         <h2 className="serif text-4xl font-light text-[#1C1C1C] mb-4 uppercase tracking-tighter">
-          {initialRecipe ? loc('עריכת מתכון','Editar receta') : loc('מתכון חדש','Nueva receta')}
+          {variantMode ? loc('עריכת גרסה כשרה','Editar versión kasher') : initialRecipe ? loc('עריכת מתכון','Editar receta') : loc('מתכון חדש','Nueva receta')}
         </h2>
         <div className="w-16 h-[1px] bg-[#8B7355] mx-auto"></div>
       </div>
 
       {(initialRecipe||draft)&&!languageReady&&<section className="bg-[#FAF9F6] border border-[#D7C8A9] p-4 mb-6" role="status"><p>{loc('המתכון עדיין לא תורגם לעברית. אפשר לתרגם את כל התוכן לפני עריכה.','Esta receta todavía no está traducida al español. Traducí el contenido completo antes de editarlo.')}</p><button type="button" disabled={translating} onClick={async()=>{setTranslating(true);try{const translated=await translateRecipeContent(content,language);setContent(translated);setLanguageReady(true);setAutoSync(false)}catch{alert(loc('לא ניתן לתרגם כרגע. המקור נשמר ללא שינוי.','No se pudo traducir en este momento. El original no se modificó.'))}finally{setTranslating(false)}}} className="border border-[#8B7355] px-4 py-2 mt-3">{translating?t.translateLoading:loc('תרגם עכשיו','Traducir ahora')}</button></section>}
+      {variantMode&&<p className="mb-6 bg-[#FAF9F6] border border-[#D7C8A9] p-4 text-sm">{loc('השינויים יחולו על הגרסה הכשרה בלבד. המתכון המקורי, התמונות והקטגוריה לא ישתנו.','Los cambios se aplicarán solo a la versión kasher. La receta original, la foto y la categoría no cambiarán.')}</p>}
       <div className="space-y-16">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
           <div className="space-y-6">
@@ -282,7 +284,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
             </div>
             
             {/* Category Select with Quick Add */}
-            <div>
+            {!variantMode&&<><div>
               <div className="flex justify-between items-center mb-3">
                 <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold">{t.category}</label>
                 <button 
@@ -338,6 +340,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
             <div className="border border-[#D7C8A9] p-3 rounded-md space-y-3">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={lowCalorie} onChange={e=>setLowCalorie(e.target.checked)}/>{loc("מתכון דל קלוריות","Receta baja en calorías")}</label>
             </div>
+            </>}
             <div>
               <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold block mb-3">{t.description}</label>
               <textarea
@@ -348,7 +351,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
             </div>
           </div>
 
-          <div className="space-y-6">
+          {!variantMode&&<div className="space-y-6">
              <label className="text-[10px] uppercase tracking-[0.4em] text-[#1C1C1C]/40 font-bold block mb-3">{loc("ויזואליה של המנה","Imagen del plato")}</label>
              <div className="bg-[#F5F5F0] p-6 space-y-4">
                 <input
@@ -370,7 +373,7 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
                 <p id="recipe-image-limit" className="text-sm text-[#806A47] leading-relaxed">{loc("גודל תמונה מרבי להעלאה:","Tamaño máximo de la imagen:")} <strong>450 KB</strong>{loc(". מומלץ להשתמש בקובץ JPG בגודל של עד 300 KB.",". Se recomienda una imagen JPG de hasta 300 KB.")}</p>
                 {image && <img src={image} className="w-full aspect-video object-cover grayscale-[0.2] border border-[#1C1C1C]/5 shadow-inner" alt={loc("תצוגה מקדימה","Vista previa")} />}
              </div>
-          </div>
+          </div>}
         </div>
 
         <section>
@@ -434,13 +437,14 @@ const RecipeForm: React.FC<Props> = ({ language, initialRecipe, draft, categorie
         </section>
 
         <section className="space-y-4"><label>{t.notes}</label><textarea className="w-full bg-[#F5F5F0] p-4" value={content.notes || ""} onChange={e => setContent({...content, notes:e.target.value})}/><label>{t.oven}</label><textarea className="w-full bg-[#F5F5F0] p-4" value={content.ovenInstructions || ""} onChange={e => setContent({...content, ovenInstructions:e.target.value})}/></section>
-        <div className="bg-[#f2f5ed] border border-[#bdc8aa] p-4 text-sm space-y-2"><strong>{loc('מתכון דו־לשוני אחד','Una sola receta bilingüe')}</strong><p>{loc('התמונה, הכמויות ומזהה המתכון משותפים לשתי השפות.','Las fotos, las cantidades y la identidad de la receta se comparten entre ambos idiomas.')}</p>{initialRecipe?.es&&initialRecipe.he&&<label className="flex gap-2 items-center"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/>{loc('עדכון אוטומטי של השפה השנייה בעת שמירה','Actualizar automáticamente la versión en el otro idioma al guardar')}</label>}<p className="text-xs">{loc('אפשר לתקן את נוסח התרגום בלי לשנות את המקור.','Podés ajustar la traducción sin modificar el original.')}</p></div>
+        <div className="bg-[#f2f5ed] border border-[#bdc8aa] p-4 text-sm space-y-2"><strong>{loc('מתכון דו־לשוני אחד','Una sola receta bilingüe')}</strong><p>{loc('התמונה, הכמויות ומזהה המתכון משותפים לשתי השפות.','Las fotos, las cantidades y la identidad de la receta se comparten entre ambos idiomas.')}</p>{!variantMode&&initialRecipe?.es&&initialRecipe.he&&<label className="flex gap-2 items-center"><input type="checkbox" checked={autoSync} onChange={e=>setAutoSync(e.target.checked)}/>{loc('עדכון אוטומטי של השפה השנייה בעת שמירה','Actualizar automáticamente la versión en el otro idioma al guardar')}</label>}<p className="text-xs">{loc('אפשר לתקן את נוסח התרגום בלי לשנות את המקור.','Podés ajustar la traducción sin modificar el original.')}</p></div>
         <div className="flex flex-col sm:flex-row gap-4 pt-12 border-t border-[#1C1C1C]/5">
           <button disabled={saving||!languageReady||translating} onClick={async()=>{
             if(saving)return;
             if(content.instructions.some(step=>!step.text.trim())){alert(loc("יש להשלים את הוראות ההכנה או להסיר שלבים ריקים","Completá los pasos o quitá los renglones vacíos"));return}
             if(!content.title.trim()||content.ingredients.some(i=>!i.name.trim()||(!isQualitativeUnit(i.unit)&&(!Number.isFinite(i.amount)||i.amount<0)))){alert(loc("יש להשלים שם לכל מצרך ושם מתכון, ולבחור כמות או ״ללא כמות״ / ״לפי הטעם״","Completá el nombre de la receta y de cada ingrediente; elegí una cantidad, Sin cantidad o A gusto"));return}
 
+            if(variantMode&&!window.confirm(loc('לשמור את הגרסה הכשרה לאחר שבדקת את המצרכים וההכנה? המקור יישאר ללא שינוי.','¿Guardar la versión kasher después de revisar ingredientes y preparación? La original no cambiará.')))return;
             setSaving(true);
             try{await onSave({[language]:{...content,ingredients:content.ingredients.map(i=>isQualitativeUnit(i.unit)?{...i,amount:0}:i)},originalLanguage:language,keepOtherLanguage:!autoSync,image,categoryId:categoryId||'',lowCalorie,...(draft?.sourceUrl?{sourceUrl:draft.sourceUrl}:{})})}finally{setSaving(false)}
           }} className="flex-1 bg-[#1C1C1C] text-white font-bold py-5 text-xs uppercase tracking-[0.4em] hover:bg-[#8B7355] shadow-2xl transition-all">
