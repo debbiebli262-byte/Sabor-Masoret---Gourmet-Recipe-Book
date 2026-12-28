@@ -139,7 +139,10 @@ const App: React.FC = () => {
         alert(loc('יש לעדכן את הגרסה החלופית לפני שמירתה.','Modificá la versión alternativa antes de guardarla.'));return false;
       }
       const old=availableKosherVariant(reviewed);
-      const translated=old&&canonicalSource(old[from])===canonicalSource(content)?old[target]:await translateRecipeContent(content,target);
+      let translated:RecipeContent|undefined;
+      if(old&&canonicalSource(old[from])===canonicalSource(content))translated=old[target];
+      else if(old&&JSON.stringify(translationText(old[from]))===JSON.stringify(translationText(content)))translated=syncSharedStructure(content,old[target]) as RecipeContent||undefined;
+      if(!translated)translated=await translateRecipeContent(content,target);
       if(auth.currentUser?.uid!==uid)throw Error('Editor session changed');
       const pair={he:from===Language.HE?content:cleanVariantContent(translated),es:from===Language.ES?content:cleanVariantContent(translated),updatedAt:Date.now()};
       validateVariantPair(pair.he,pair.es);
